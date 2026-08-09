@@ -1,0 +1,19 @@
+services:
+  minis3ns:
+    build: .
+    image: minis3ns:local
+    ports:
+      - "4599:4599"
+      - "4600:4600"
+    environment:
+      MINIS3NS_HOST: 0.0.0.0
+      MINIS3NS_PORT: "4599"
+      MINIS3NS_GRPC_PORT: "4600"
+      MINIS3NS_PARITY: strict
+      MINIS3NS_PERSIST: "1"
+      MINIS3NS_STATE_DIR: /var/lib/minis3ns
+    volumes:
+      - minis3ns-state:/var/lib/minis3ns
+
+volumes:
+  minis3ns-state:

@@ -1,0 +1,160 @@
+"""The CLI, the generated client configuration and the s3nslocal wrapper."""
+
+from __future__ import annotations
+
+import json
+import sys
+
+import pytest
+
+from minis3ns.domain import catalog
+from minis3ns.interfaces import cli, generators, s3nslocal
+
+
+class TestGenerators:
+    def test_terraform_block_sets_the_universe_domain(self):
+        block = generators.terraform_provider("localhost", 4599, "s3ns:demo-project")
+        assert 'universe_domain = "s3nsapis.fr"' in block
+        assert 'region          = "u-france-east1"' in block
+
+    def test_terraform_block_covers_every_emulated_service_with_an_endpoint_argument(self):
+        block = generators.terraform_provider("localhost", 4599, "s3ns:demo-project")
+        expected = [
+            service.terraform_endpoint
+            for service in catalog.emulated()
+            if service.terraform_endpoint
+        ]
+        assert expected
+        for argument in expected:
+            assert argument in block
+
+    def test_terraform_endpoints_include_the_version(self):
+        block = generators.terraform_provider("localhost", 4599, "s3ns:demo-project")
+        assert 'storage_custom_endpoint            = "http://localhost:4599/storage/v1/"' in block
+        assert '"http://localhost:4599/bigquery/v2/"' in block
+
+    def test_gcloud_overrides_start_with_the_universe_domain(self):
+        pairs = generators.gcloud_overrides("localhost", 4599)
+        assert pairs[0] == ("universe_domain", "s3nsapis.fr")
+        assert ("api_endpoint_overrides/storage", "http://localhost:4599/storage/v1/") in pairs
+
+    def test_gcloud_script_is_executable_bash(self):
+        script = generators.gcloud_script("localhost", 4599)
+        assert script.startswith("#!/usr/bin/env bash")
+        assert "set -euo pipefail" in script
+        assert "gcloud config set universe_domain s3nsapis.fr" in script
+
+    def test_environment_covers_the_emulator_aware_variables(self):
+        variables = dict(generators.environment("localhost", 4599, 4600))
+        assert variables["GOOGLE_CLOUD_UNIVERSE_DOMAIN"] == "s3nsapis.fr"
+        assert variables["STORAGE_EMULATOR_HOST"] == "http://localhost:4599"
+        assert variables["PUBSUB_EMULATOR_HOST"] == "localhost:4600"
+
+    def test_hosts_block_is_delimited_and_deduplicated(self):
+        block = generators.hosts_block()
+        lines = block.strip().splitlines()
+        assert lines[0] == "# minis3ns begin"
+        assert lines[-1] == "# minis3ns end"
+        assert len(lines) == len(set(lines))
+        assert "127.0.0.1\tstorage.s3nsapis.fr" in lines
+        assert "127.0.0.1\toauth2.s3nsapis.fr" in lines
+
+
+class TestCli:
+    def test_catalog_marks_emulated_services(self, capsys):
+        assert cli.main(["catalog"]) == 0
+        output = capsys.readouterr().out
+        assert "ok  Cloud Storage" in output
+        assert "--  Compute Engine" in output
+        assert "products emulated" in output
+
+    def test_catalog_json_is_machine_readable(self, capsys):
+        assert cli.main(["catalog", "--json"]) == 0
+        services = json.loads(capsys.readouterr().out)
+        assert {service["key"] for service in services} >= {"storage", "pubsub"}
+
+    def test_tf_provider(self, capsys):
+        assert cli.main(["tf-provider", "--project", "s3ns:my-project"]) == 0
+        assert 'project         = "s3ns:my-project"' in capsys.readouterr().out
+
+    def test_gcloud_config(self, capsys):
+        assert cli.main(["gcloud-config", "--port", "5000"]) == 0
+        assert "localhost:5000" in capsys.readouterr().out
+
+    def test_env(self, capsys):
+        assert cli.main(["env"]) == 0
+        assert "export GOOGLE_CLOUD_UNIVERSE_DOMAIN=s3nsapis.fr" in capsys.readouterr().out
+
+    def test_dns(self, capsys):
+        assert cli.main(["dns"]) == 0
+        assert "storage.s3nsapis.fr" in capsys.readouterr().out
+
+    def test_seed_emits_credentials_with_the_universe_domain(self, capsys):
+        assert cli.main(["seed", "--project", "s3ns:seed-project"]) == 0
+        credentials = json.loads(capsys.readouterr().out)
+        assert credentials["universe_domain"] == "s3nsapis.fr"
+        assert credentials["project_id"] == "s3ns:seed-project"
+
+    def test_ca_generates_certificates(self, capsys, tmp_path):
+        assert cli.main(["ca", "--state-dir", str(tmp_path)]) == 0
+        output = capsys.readouterr().out
+        assert (tmp_path / "tls" / "minis3ns-ca.crt").exists()
+        assert (tmp_path / "tls" / "minis3ns-server.crt").exists()
+        assert "Trust it:" in output
+
+    def test_doctor_reports_a_stopped_emulator(self, capsys):
+        assert cli.main(["doctor", "--port", "1"]) == 1
+        assert "minis3ns serve" in capsys.readouterr().out
+
+    def test_a_subcommand_is_required(self):
+        with pytest.raises(SystemExit):
+            cli.main([])
+
+
+class TestS3nsLocal:
+    def test_help(self, capsys):
+        assert s3nslocal.main(["--help"]) == 0
+        assert "s3nslocal gcloud" in capsys.readouterr().out
+
+    def test_no_arguments_is_a_usage_error(self, capsys):
+        assert s3nslocal.main([]) == 2
+        assert "usage:" in capsys.readouterr().out
+
+    def test_endpoint_without_a_value_is_a_usage_error(self):
+        assert s3nslocal.main(["--endpoint"]) == 2
+
+    def test_endpoint_with_no_command_is_a_usage_error(self):
+        assert s3nslocal.main(["--endpoint", "localhost:4599"]) == 2
+
+    def test_unknown_command(self, capsys):
+        assert s3nslocal.main(["definitely-not-a-command"]) == 127
+        assert "command not found" in capsys.readouterr().err
+
+    def test_environment_is_injected_into_the_child(self, capfd):
+        exit_code = s3nslocal.main(
+            [
+                sys.executable,
+                "-c",
+                "import os; print(os.environ['CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE']);"
+                " print(os.environ['CLOUDSDK_CORE_UNIVERSE_DOMAIN'])",
+            ]
+        )
+        output = capfd.readouterr().out
+        assert exit_code == 0
+        assert "http://localhost:4599/storage/v1/" in output
+        assert "s3nsapis.fr" in output
+
+    def test_custom_endpoint_is_honoured(self, capfd):
+        s3nslocal.main(
+            [
+                "--endpoint",
+                "127.0.0.1:5555",
+                sys.executable,
+                "-c",
+                "import os; print(os.environ['CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB'])",
+            ]
+        )
+        assert "127.0.0.1:5555" in capfd.readouterr().out
+
+    def test_the_child_exit_code_is_propagated(self):
+        assert s3nslocal.main([sys.executable, "-c", "raise SystemExit(3)"]) == 3
