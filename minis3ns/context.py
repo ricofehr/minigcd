@@ -1,0 +1,129 @@
+"""Composition root: the one place that knows both ports and adapters."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .application.parity import ParityRules
+from .application.ports import ObjectStore, SqlEngine
+from .application.services.apikeys import ApiKeysService
+from .application.services.base import ServiceDeps
+from .application.services.bigquery import BigQueryService
+from .application.services.bigquery import schema_name as bigquery_schema_name
+from .application.services.iam import IamService
+from .application.services.observability import LoggingService, MonitoringService
+from .application.services.pubsub import PubSubService
+from .application.services.resourcemanager import ResourceManagerService
+from .application.services.serviceusage import ServiceUsageService
+from .application.services.storage import StorageService
+from .application.services.sts import StsService
+from .config import Settings
+from .domain.catalog import ServiceDescriptor
+from .domain.universe import S3NS
+from .infrastructure.duckdb_engine import DuckDbEngine
+from .infrastructure.objectstore import FilesystemObjectStore, InMemoryObjectStore
+from .infrastructure.persistence import InMemoryStore
+from .infrastructure.push import HttpxPushDelivery
+from .infrastructure.system import SystemClock, UuidGenerator
+
+
+@dataclass
+class Context:
+    """Everything the HTTP and gRPC adapters need, wired once at startup."""
+
+    settings: Settings
+    deps: ServiceDeps
+    store: InMemoryStore
+    resourcemanager: ResourceManagerService
+    serviceusage: ServiceUsageService
+    iam: IamService
+    sts: StsService
+    apikeys: ApiKeysService
+    storage: StorageService
+    pubsub: PubSubService
+    bigquery: BigQueryService
+    logging: LoggingService
+    monitoring: MonitoringService
+
+    objects: ObjectStore
+    sql: SqlEngine
+
+    def reset(self) -> None:
+        """Wipe everything, not just the control plane.
+
+        The object store and the DuckDB database hold state too; clearing only the metadata
+        left rows and blobs readable after a reset, which quietly broke test isolation.
+        """
+        for _, dataset in list(self.store.scan("bq_datasets")):
+            reference = dataset["datasetReference"]
+            self.sql.drop_namespace(
+                bigquery_schema_name(reference["projectId"], reference["datasetId"])
+            )
+        for _, record in list(self.store.scan("objects")):
+            self.objects.remove(f"{record['bucket']}/{record['name']}")
+        self.store.clear()
+
+    def ensure_project(self, project_id: str) -> None:
+        """Auto-create a project the first time a request names one.
+
+        Implicitly created projects get every emulated API enabled: the developer never asked
+        for a project, so refusing their next call would be friction with no fidelity gain.
+        Projects created *explicitly* through Resource Manager only get the APIs Google turns
+        on by default, so the "you forgot 'gcloud services enable'" failure still surfaces
+        where it actually bites — in infrastructure-as-code.
+        """
+        existing = self.resourcemanager.deps.store.get("projects", project_id)
+        if existing is None:
+            self.resourcemanager.ensure_project(project_id)
+            self.serviceusage.bootstrap_project(project_id, enable_all=True)
+
+    def require_service_enabled(self, project_id: str, service: ServiceDescriptor) -> None:
+        """Reproduce the S3NS refusal to serve an API that Service Usage has not enabled.
+
+        Skipped for projects that do not exist yet: the handler is about to auto-create one,
+        and auto-created projects have everything enabled.
+        """
+        if self.store.get("projects", project_id) is None:
+            return
+        service_name = service.service_name(self.deps.universe)
+        self.deps.parity.check_service_enabled(
+            self.serviceusage.is_enabled(project_id, service_name), service_name
+        )
+
+
+def build_context(settings: Settings | None = None) -> Context:
+    settings = settings or Settings.from_env()
+
+    store = InMemoryStore(snapshot_path=settings.snapshot_path)
+    objects = (
+        FilesystemObjectStore(settings.objects_path)
+        if settings.objects_path is not None
+        else InMemoryObjectStore()
+    )
+    sql = DuckDbEngine(settings.duckdb_path)
+    deps = ServiceDeps(
+        store=store,
+        clock=SystemClock(),
+        ids=UuidGenerator(),
+        parity=ParityRules(mode=settings.parity, universe=S3NS),
+        universe=S3NS,
+        link_base=settings.link_base,
+    )
+
+    return Context(
+        settings=settings,
+        deps=deps,
+        store=store,
+        objects=objects,
+        sql=sql,
+        resourcemanager=ResourceManagerService(deps),
+        serviceusage=ServiceUsageService(deps),
+        iam=IamService(deps),
+        sts=StsService(deps),
+        apikeys=ApiKeysService(deps),
+        storage=StorageService(deps, objects),
+        pubsub=PubSubService(deps, HttpxPushDelivery()),
+        bigquery=BigQueryService(deps, sql),
+        logging=LoggingService(deps),
+        monitoring=MonitoringService(deps),
+    )

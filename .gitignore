@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+.minis3ns/
+*.tfstate
+*.tfstate.backup
+.terraform/
+provider_override.tf
+
+# Claude Code plan files (working artifacts, not project docs)
+plans/
