@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from minis3ns.domain import catalog, names
+from minis3ns.domain import catalog, machines, names
 from minis3ns.domain.errors import InvalidArgument
 from minis3ns.domain.iam import IamPolicy
 from minis3ns.domain.universe import S3NS, has_project_prefix, strip_project_prefix
@@ -151,3 +151,88 @@ class TestIamPolicy:
             {"bindings": [{"role": "roles/storage.objectViewer", "members": ["allUsers"]}]}
         )
         assert policy.permits("user:anyone@example.com", "storage.objects.get")
+
+
+class TestMachineCatalogue:
+    """The S3NS hardware table. Availability here is what the parity rules enforce."""
+
+    def test_only_c3_m3_and_the_edge_a3_exist(self):
+        series = {machines.series_of(machine.name) for machine in machines.MACHINE_TYPES}
+        assert series == {"c3", "m3", "a3"}
+
+    def test_the_c3_grid_is_complete(self):
+        names = {machine.name for machine in machines.MACHINE_TYPES}
+        for shape in ("standard", "highmem", "highcpu"):
+            for cpus in machines.C3_SIZES:
+                assert f"c3-{shape}-{cpus}" in names
+
+    @pytest.mark.parametrize(
+        ("name", "cpus", "memory_mb"),
+        [
+            ("c3-highcpu-4", 4, 8192),
+            ("c3-standard-4", 4, 16384),
+            ("c3-highmem-4", 4, 32768),
+            ("c3-standard-176", 176, 176 * 4 * 1024),
+        ],
+    )
+    def test_memory_ratios_match_the_documented_shapes(self, name, cpus, memory_mb):
+        machine = machines.machine_type(name)
+        assert machine is not None
+        assert (machine.guest_cpus, machine.memory_mb) == (cpus, memory_mb)
+
+    def test_only_the_edge_a3_carries_accelerators(self):
+        with_gpus = [m for m in machines.MACHINE_TYPES if m.supports_accelerators]
+        assert [machine.name for machine in with_gpus] == ["a3-edgegpu-8g-nolssd"]
+        assert with_gpus[0].accelerator_count == 8
+
+    def test_hyperdisk_balanced_is_the_only_disk_type(self):
+        assert [disk.name for disk in machines.DISK_TYPES] == ["hyperdisk-balanced"]
+
+    def test_h100_is_the_only_accelerator(self):
+        assert [item.name for item in machines.ACCELERATOR_TYPES] == ["nvidia-h100-80gb"]
+
+    def test_no_arm_image_families(self):
+        assert all(
+            image.architecture == machines.ARCHITECTURE_X86 for image in machines.IMAGE_FAMILIES
+        )
+
+    @pytest.mark.parametrize("name", ["t2a-standard-4", "c4a-standard-8"])
+    def test_arm_families_are_recognised_as_arm(self, name):
+        assert machines.is_arm(name)
+
+    @pytest.mark.parametrize("name", ["c3-standard-4", "m3-ultramem-32", "e2-medium"])
+    def test_non_arm_families_are_not(self, name):
+        assert not machines.is_arm(name)
+
+    @pytest.mark.parametrize("name", ["e2-medium", "n1-standard-1", "a3-highgpu-8g"])
+    def test_unavailable_machine_types_are_absent(self, name):
+        assert machines.machine_type(name) is None
+
+    def test_lookups_return_none_for_unknown_names(self):
+        assert machines.disk_type("pd-ssd") is None
+        assert machines.accelerator_type("nvidia-tesla-t4") is None
+        assert machines.image_family("windows-2022") is None
+
+
+class TestComputeRouting:
+    """Regressions from the phase-2 conformance run."""
+
+    def test_gke_native_path_resolves_despite_the_shared_v1_projects_root(self):
+        """``google-cloud-container`` posts here; only the ``locations`` segment disambiguates."""
+        resolved = catalog.resolve_path("/v1/projects/s3ns:demo/locations/u-france-east1/clusters")
+        assert resolved is not None and resolved[0].key == "container"
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/v1/projects/s3ns:demo/topics/t1",
+            "/v1/projects/s3ns:demo/serviceAccounts",
+            "/v1/projects/s3ns:demo/services",
+        ],
+    )
+    def test_the_gke_pattern_does_not_swallow_its_neighbours(self, path):
+        assert catalog.resolve_path(path) is None
+
+    def test_compute_native_path_resolves(self):
+        resolved = catalog.resolve_path("/compute/v1/projects/p/zones/u-france-east1-a/instances")
+        assert resolved is not None and resolved[0].key == "compute"

@@ -49,6 +49,16 @@ The guardrails cover the S3NS restrictions that bite in practice:
 | `project-prefix` | project ids missing the `s3ns:` universe prefix |
 | `catalog` | products Cloud de Confiance does not offer at all |
 | `service-usage` | calling an API the project has not enabled — the classic missing `gcloud services enable` |
+| `machine-type` | anything outside C3, M3 and the single Edge A3 type; names the S3NS equivalent |
+| `disk-type` | any disk that is not Hyperdisk Balanced — no `pd-*` at all |
+| `accelerator` | GPUs other than H100, and H100 on anything but `a3-edgegpu-8g-nolssd`; TPUs |
+| `architecture` | Arm machine types and Arm image families |
+| `cost-optimization` | Spot and preemptible VMs — "no cost-saving features are available" |
+| `confidential` | Confidential VMs (Shielded VM is available and is the supported option) |
+| `default-network` | referring to a network that was never created — S3NS creates no `default` |
+| `cluster-mode` | GKE Standard clusters; Autopilot only |
+| `vpc-native` | route-based GKE clusters; VPC-native only |
+| `release-channel` | the GKE Rapid channel; only Stable and Regular exist |
 
 The Service Usage gate applies to projects you create **explicitly** (Terraform, `gcloud`,
 Resource Manager), which is where that failure actually bites. Projects the emulator
@@ -74,6 +84,25 @@ minis3ns doctor                # check the setup
 minis3ns catalog               # what S3NS offers, and what is emulated
 ```
 
+A VM, the S3NS way — note that the network has to exist first, and that only C3, M3 and the
+Edge A3 machine types are accepted:
+
+```bash
+P=s3ns:demo-project; B=localhost:4599/compute/v1/projects/$P
+
+curl -X POST $B/global/networks -d '{"name":"vpc-main"}'
+curl -X POST $B/regions/u-france-east1/subnetworks \
+     -d '{"name":"sub-main","network":"vpc-main","ipCidrRange":"10.10.0.0/24"}'
+curl -X POST $B/zones/u-france-east1-a/instances -d '{
+  "name":"vm-1","machineType":"c3-standard-4",
+  "disks":[{"boot":true,"initializeParams":{"diskSizeGb":50}}],
+  "networkInterfaces":[{"network":"vpc-main","subnetwork":"sub-main"}]}'
+
+# refused: e2-medium does not exist in Cloud de Confiance
+curl -X POST $B/zones/u-france-east1-a/instances \
+     -d '{"name":"vm-2","machineType":"e2-medium","networkInterfaces":[{"network":"vpc-main"}]}'
+```
+
 ## Emulated services
 
 | Product | Endpoint | Notes |
@@ -88,11 +117,26 @@ minis3ns catalog               # what S3NS offers, and what is emulated
 | BigQuery v2 | `bigquery` | datasets, tables, `insertAll`, jobs — queries run on **DuckDB**, so results are real |
 | Cloud Logging v2 | `logging` | `entries.write`/`list`, log names, sinks |
 | Cloud Monitoring v3 | `monitoring` | time series, metric and monitored-resource descriptors |
+| Compute Engine v1 | `compute` | instances, Hyperdisk, snapshots, images, machine/disk/accelerator types, VPC networks, subnetworks, firewalls, routes, addresses, templates, MIGs, zonal/regional/global operations |
+| GKE v1 | `container` | Autopilot clusters, operations, server config |
+
+Compute Engine covers the whole S3NS **Calcul** category: Hyperdisk, Cloud GPUs, Shielded VM
+and Container-Optimized OS are facets of that one API, not separate products.
 
 In the catalog but not yet emulated (they answer `UNIMPLEMENTED`, never a confusing 404):
-Compute Engine, GKE, Cloud SQL, Artifact Registry, Cloud KMS, Cloud DNS, VPC, VPC-SC,
-Org Policy, Cloud NGFW, Cloud Armor, Load Balancing, Service Directory, BigQuery Reservation,
-Access Context Manager, Access Transparency.
+Cloud SQL, Artifact Registry, Cloud KMS, Cloud DNS, VPC-SC, Org Policy, Cloud NGFW,
+Cloud Armor, Load Balancing, Service Directory, BigQuery Reservation, Access Context Manager,
+Access Transparency.
+
+### What Compute Engine does and does not do
+
+Instances and clusters are **control-plane only**. A VM gets a real status lifecycle
+(`RUNNING` → `TERMINATED` → `RUNNING`), an IP allocated from its subnet, an ephemeral external
+IP when an access config asks for one, and a boot disk materialised as a genuine `disks`
+resource so `disks.list` agrees with the instance — but **nothing boots**, and a startup
+script never runs. Likewise a GKE cluster gets an endpoint and a CA certificate but has no
+Kubernetes API behind it, so **`kubectl` will not talk to it**. This is the same trade-off
+LocalStack makes for EC2: what a local dev loop needs is the control plane.
 
 ## Connecting clients
 
@@ -228,9 +272,28 @@ pytest                      # unit, parity and conformance
 black . && isort . && flake8 .
 ```
 
-The conformance suite is the one that matters: it drives a live emulator through the stock
-`google-cloud-storage`, `google-cloud-pubsub` and `google-cloud-bigquery` clients, which is the
-only way to know the wire format — and the universe-domain handling — is right.
+Two suites do the real work.
+
+**Conformance** drives a live emulator through the stock `google-cloud-storage`,
+`google-cloud-pubsub`, `google-cloud-bigquery`, `google-cloud-compute` and
+`google-cloud-container` clients — the only way to know the wire format, and the
+universe-domain handling, is right.
+
+**The IaC fixture** (`tests/tofu/`) provisions a VPC, subnetwork, firewall, C3 instance,
+GKE Autopilot cluster, bucket, topic and dataset with real OpenTofu, then asserts
+`tofu plan` is empty:
+
+```bash
+minis3ns serve &
+cd tests/tofu && minis3ns tf-provider --project s3ns:demo-project > provider.tf
+tofu init && tofu apply -auto-approve
+tofu plan -detailed-exitcode      # must exit 0
+tofu destroy -auto-approve
+```
+
+The no-drift assertion is the sharp one: any field the provider defaults but the emulator
+does not return becomes a permanent in-place update. See `tests/tofu/README.md` for the bugs
+it has already caught — including one that panicked the provider process outright.
 
 ## Security
 

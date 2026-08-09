@@ -15,6 +15,7 @@ _PROJECT_ID = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 _RESOURCE_ID = re.compile(r"^[A-Za-z][\w.~+%-]{2,254}$")
 _BUCKET = re.compile(r"^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$")
 _BIGQUERY_ID = re.compile(r"^\w{1,1024}$")
+_GCE_NAME = re.compile(r"^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$")
 
 
 def validate_project_id(project_id: str) -> str:
@@ -43,13 +44,27 @@ def validate_bucket_name(name: str) -> str:
     return name
 
 
+def validate_gce_name(kind: str, value: str) -> str:
+    """The naming rule Compute Engine and GKE share.
+
+    ``[a-z]([-a-z0-9]*[a-z0-9])?``, up to 63 characters — notably *one* character is legal,
+    unlike the service-account rule, so this cannot reuse :func:`validate_resource_id`.
+    """
+    if not isinstance(value, str) or not _GCE_NAME.match(value):
+        raise InvalidArgument(
+            f"Invalid {kind} name {value!r}: must be 1-63 characters, start with a lowercase "
+            "letter, and contain only lowercase letters, digits and hyphens."
+        )
+    return value
+
+
 def validate_bigquery_id(kind: str, value: str) -> str:
     """Dataset and table ids: letters, digits and underscores only.
 
     These end up inside DuckDB DDL, so rejecting anything else here is the first line of
     defence against SQL injection (identifier quoting is the second).
     """
-    if not _BIGQUERY_ID.match(value):
+    if not isinstance(value, str) or not _BIGQUERY_ID.match(value):
         raise InvalidArgument(
             f"Invalid {kind} id {value!r}: only letters, numbers and underscores are allowed."
         )
