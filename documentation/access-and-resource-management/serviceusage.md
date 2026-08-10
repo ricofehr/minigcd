@@ -23,18 +23,25 @@ Source: <https://documentation.s3ns.fr/service-usage/docs/tpc-differences>
 
 Enable, disable, get, list and `batchEnable`, plus the `state:DISABLED` list filter.
 
-More importantly, **this service owns the gate every other service checks**. Before any request
-is served, the gateway asks Service Usage whether the named project has that API enabled, and
-raises the `service-usage` parity rule if not:
+More importantly, **this service owns the gate other services check**. When a request names a
+project in its path or as `?project=`, the gateway asks Service Usage whether that API is
+enabled and raises the `service-usage` parity rule if not:
 
 ```console
-$ curl -X POST localhost:4599/cloudkms/v1/projects/s3ns:explicit/locations/u-france-east1/keyRings?keyRingId=r
+$ curl -X POST localhost:4599/cloudresourcemanager/v3/projects -d '{"projectId":"s3ns:explicit-demo"}'
+$ curl -X POST 'localhost:4599/cloudkms/v1/projects/s3ns:explicit-demo/locations/u-france-east1/keyRings?keyRingId=r'
 {"error":{"code":400,"status":"FAILED_PRECONDITION",
   "message":"Service 'cloudkms.s3nsapis.fr' is not enabled for this project. Run 'gcloud services enable cloudkms.s3nsapis.fr' first."}}
 ```
 
 Four services are exempt, because gating them would deadlock a fresh project: Service Usage
 itself, Resource Manager, STS and SA Credentials.
+
+The gate reads the project from a `{project}` path segment or a `?project=` query parameter,
+so a route that captures the project inside a wildcard — the `{name=**}` forms used by KMS,
+Artifact Registry, Service Directory, Org Policy, Lakehouse, BigQuery Reservation, Access
+Transparency and Cloud Storage's object paths — is not gated. Enablement is still enforced on
+those services' collection routes; treat the gate as a strong hint, not a complete barrier.
 
 The gate only applies to projects **you created explicitly**. Projects the emulator
 auto-creates because a request named one get every emulated API enabled — see

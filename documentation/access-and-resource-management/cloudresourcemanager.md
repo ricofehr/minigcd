@@ -28,8 +28,7 @@ Source: <https://documentation.s3ns.fr/resource-manager/docs/tpc-differences>
 ## In minis3ns
 
 Projects and folders are full CRUD at `v3`, with `getIamPolicy` / `setIamPolicy` /
-`testIamPermissions` on projects, plus the legacy `v1` project read that some clients still
-issue.
+`testIamPermissions` on projects.
 
 Two behaviours worth knowing, because they are deliberate and they differ:
 

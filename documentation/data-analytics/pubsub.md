@@ -25,15 +25,19 @@ The most fully emulated service in the catalog, and the only one served over **b
 gRPC**. `PUBSUB_EMULATOR_HOST` is honoured, so the stock client libraries — which use gRPC by
 default — work with no code change at all.
 
-Implemented: topic and subscription CRUD, `publish`, `pull`, `acknowledge`,
+Implemented over REST: topic and subscription CRUD, `publish`, `pull`, `acknowledge`,
 `modifyAckDeadline`, `seek`, and **push delivery** to a configured `pushEndpoint`.
+
+The gRPC server is narrower than the REST surface: it covers the create/get/list/delete and
+publish/pull/ack path the client libraries use, but not `Seek`, the `Update*` methods or
+`ModifyPushConfig`, and a gRPC `Publish` does not trigger push delivery. Use REST for those.
 
 The delivery semantics are real, not stubbed: a pulled message that is not acknowledged before
 its deadline is redelivered, so you can test that your consumer's ack handling is correct
 rather than assuming it.
 
-Push delivery happens when you publish — there is no background dispatcher, so a message is
-pushed synchronously during the `publish` call.
+Push delivery happens when you publish over REST — there is no background dispatcher, so a
+message is pushed synchronously during the `publish` call.
 
 > **Security note.** Push subscriptions post to **whatever `pushEndpoint` you configure**, with
 > no domain-ownership check. That is inherent to emulating push locally, but it means a push

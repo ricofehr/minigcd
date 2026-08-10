@@ -102,12 +102,37 @@ class TestResourceManager:
         assert created["done"] is True
         assert created["response"]["@type"].endswith("cloudresourcemanager.v1.Project")
         assert created["response"]["lifecycleState"] == "ACTIVE"
+        # v1 spells the display name 'name'; dropping it left the caller reading back a name
+        # it never set.
+        assert created["response"]["name"] == "demo"
 
         renamed = client.put(
             f"/cloudresourcemanager/v1/projects/{PROJECT}", json={"name": "renamed"}
         )
         assert renamed.json()["name"] == "renamed"
         assert client.delete(f"/cloudresourcemanager/v1/projects/{PROJECT}").status_code == 200
+
+    def test_v1_parent_round_trips_through_the_v3_shape(self, client):
+        """v1 sends ``{"type": "folder", "id": "1"}`` where v3 stores ``folders/1``."""
+        client.post(
+            "/cloudresourcemanager/v1/projects",
+            json={"projectId": PROJECT, "parent": {"type": "folder", "id": "1"}},
+        )
+        assert (
+            client.get(f"/cloudresourcemanager/v3/projects/{PROJECT}").json()["parent"]
+            == "folders/1"
+        )
+        assert client.get(f"/cloudresourcemanager/v1/projects/{PROJECT}").json()["parent"] == {
+            "type": "folder",
+            "id": "1",
+        }
+
+    def test_a_non_string_parent_does_not_break_the_v1_read(self, client):
+        """A v3 caller can store anything; a TypeError here would 500 every later v1 read."""
+        client.post(PROJECTS, json={"projectId": PROJECT, "parent": 5})
+        response = client.get(f"/cloudresourcemanager/v1/projects/{PROJECT}")
+        assert response.status_code == 200
+        assert response.json()["parent"] == {}
 
     def test_v1_operation_poll_finds_its_project(self, client):
         """The provider polls the operation by name; it has to resolve back to the project."""

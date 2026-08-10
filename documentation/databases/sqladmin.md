@@ -51,8 +51,9 @@ trade-off Compute Engine makes at "the VM does not boot", and the practical answ
 `docker run postgres` alongside: minis3ns validates that your *infrastructure* is correct for
 S3NS, and a local container gives you a database.
 
-Deletion protection is honoured, so `deletion_protection = true` blocks a destroy exactly as it
-would in production.
+Deletion protection is honoured through `settings.deletionProtectionEnabled`, the field the
+API carries. Terraform's top-level `deletion_protection` argument is enforced by the provider
+and never reaches the API, so it behaves the same here as anywhere.
 
 ## Terraform
 
@@ -81,7 +82,8 @@ resource "google_sql_database" "app" {
 `tier = "db-n1-standard-1"` with `sql-tier` — and the tier error lists the six legal values, so
 the fix is in the message.
 
-> The Terraform provider bundles two different Cloud SQL clients that disagree about what
+> **Endpoint shape.** The provider bundles two Cloud SQL clients that disagree about what
 > `sql_custom_endpoint` contains — one appends `sql/v1beta4/` itself, the other appends only
-> `projects/...`. minis3ns normalises both, so you do not need to care; it is mentioned here
-> because it is the kind of thing that produces a baffling 404 if you build your own override.
+> `projects/...` — so `minis3ns tf-provider` emits it without a version
+> (`http://localhost:4599/sqladmin/`) and the emulator normalises both shapes. You do not need
+> to care unless you write the override by hand, which is where the baffling 404 comes from.

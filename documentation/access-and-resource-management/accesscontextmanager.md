@@ -37,8 +37,11 @@ Source: <https://documentation.s3ns.fr/vpc-service-controls/docs/tpc-differences
 Access policies, access levels and service perimeters are full CRUD. Mutations return a
 long-running operation that is already `done`, matching the real API's shape.
 
-All five restrictions above are enforced at write time, so a perimeter that would be rejected
-by real S3NS is rejected locally with the rule named in the error.
+Custom access levels, perimeter bridges, unsupported restricted services, and rules naming a
+service method, service account, identity group or VPC network are all refused at write time,
+with the rule named in the error. Two gaps: third-party identities in a rule are not detected,
+and the standalone-access-level check cannot fire, because every route reaches an access level
+through its policy.
 
 **Perimeters do not enforce anything.** A perimeter is stored, validated and returned, but the
 emulator does not consult it when serving other APIs — a request to a bucket inside a

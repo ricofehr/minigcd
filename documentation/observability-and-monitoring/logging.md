@@ -25,7 +25,9 @@ Source: <https://documentation.s3ns.fr/logging/docs/tpc-differences>
 
 ## In minis3ns
 
-Implemented: `entries.write` and `entries.list`, log name listing and deletion, and sink CRUD.
+Implemented: `entries.write` and `entries.list`, log name listing and deletion, and sink
+create, read, list and delete — there is no sink update, so changing a `filter` in Terraform
+means destroying and recreating the sink.
 
 Entries are stored and returned with their labels, severity, resource and payload, so a test
 can assert that the right thing was logged with the right severity — which is the useful thing
@@ -33,8 +35,9 @@ to check locally.
 
 **Sinks route nothing.** A sink is stored and returned but the emulator does not copy matching
 entries to its destination, so an entry written here will not appear in the Cloud Storage
-bucket or BigQuery dataset the sink names. The `filter` on a sink is likewise stored and not
-evaluated; `entries.list` supports simple filtering, not the full Logging query language.
+bucket or BigQuery dataset the sink names. The `filter` is stored and never evaluated —
+on the sink, and on `entries.list` too, which returns every entry for the resource
+regardless of what you filter on.
 
 There is no log-based metric support and no log bucket / view configuration.
 

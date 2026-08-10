@@ -27,7 +27,8 @@ Two methods are implemented, both on the `projects/-/serviceAccounts/{email}` fo
 libraries use:
 
 - `generateAccessToken` — returns a bearer token and an expiry.
-- `generateIdToken` — returns an OIDC-shaped ID token for a requested audience.
+- `generateIdToken` — returns a token for a requested audience. It is the same opaque value
+  as `generateAccessToken`, not a signed JWT: there are no `aud` or `exp` claims to inspect.
 
 **The tokens are structurally valid and cryptographically meaningless.** They parse, they carry
 the right claims and expiries, and the emulator accepts any credential on any subsequent call

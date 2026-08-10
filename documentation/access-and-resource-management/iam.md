@@ -26,12 +26,17 @@ Source: <https://documentation.s3ns.fr/iam/docs/tpc-differences>
 ## In minis3ns
 
 Service accounts get full lifecycle — create, get, list, patch, delete, `enable`, `disable` —
-along with key creation, listing and deletion. A created key returns real, structurally valid
-JSON credentials carrying `"universe_domain": "s3nsapis.fr"`, which is what makes the Google
-client libraries accept them; `minis3ns seed` uses the same path to hand you a working
-credentials file in one call.
+along with key creation, listing and deletion. A created key returns a credentials file
+carrying `"universe_domain": "s3nsapis.fr"` — the field the Google SDKs compare against the
+client's configured universe — and `minis3ns seed` hands you one in a single call.
 
-Custom roles exist at project and organization scope. IAM policies for other services are held
+The **private key in it is a placeholder, not a PEM**, so
+`service_account.Credentials.from_service_account_info()` rejects it. Use
+`AnonymousCredentials` with `_universe_domain` set, as the root README shows; the file is
+for tooling that only reads the project, email and universe fields.
+
+Custom roles exist at project scope (`projects/*/roles`); the organization-scoped form is
+not implemented. IAM policies for other services are held
 by those services through a shared mixin, so `setIamPolicy` on a bucket, a key ring or a
 repository all behave the same way.
 
@@ -48,17 +53,24 @@ tell you that a binding is missing.
 > about because of how it fails. `google_service_account` and `google_project_iam_custom_role`
 > are handwritten resources built on the provider's shared IAM client, which rebuilds its base
 > path from the universe domain and discards `iam_custom_endpoint`. Requests then go to the
-> **real** `iam.s3nsapis.fr`, which resolves publicly:
+> **real** `iam.s3nsapis.fr`, which resolves publicly — `TF_LOG=DEBUG` shows
+> `Host: iam.s3nsapis.fr` on the request. The emulator never sees it.
 >
-> ```console
-> $ TF_LOG=DEBUG tofu apply | grep '^Host:'
-> Host: iam.s3nsapis.fr
+> So an IAM resource in a configuration you believe is pointed at localhost leaves your machine.
+> What goes with it depends on how you built the provider block:
+>
+> - **With `minis3ns tf-provider`**, `access_token = "minis3ns-local"` is set, so the call is
+>   rejected at the far end. The request body still goes out — service account id, display name,
+>   project id, the custom role's permission list — along with your source IP.
+> - **With your own `provider "google"` block and no `access_token`**, the provider falls back to
+>   application-default credentials. A **real bearer token** is then sent to a real sovereign-cloud
+>   endpoint.
+>
+> To contain it, pin the name locally before you apply:
+>
+> ```bash
+> minis3ns dns | sudo tee -a /etc/hosts    # maps *.s3nsapis.fr to 127.0.0.1
 > ```
->
-> The emulator never sees them. So an IAM resource in a configuration you believe is pointed at
-> localhost quietly leaves your machine. Nothing sensitive goes with it — the generated
-> provider sets `access_token = "minis3ns-local"`, so the call is rejected — but do not assume
-> an endpoint override contains all of your traffic.
 >
 > IAM *bindings* on other services (`google_storage_bucket_iam_member`,
 > `google_kms_crypto_key_iam_member`, and the rest) are generated resources that call those

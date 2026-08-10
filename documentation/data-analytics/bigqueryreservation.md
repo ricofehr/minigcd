@@ -21,8 +21,8 @@ Source: <https://documentation.s3ns.fr/bigquery/docs/tpc-differences>
 
 ## In minis3ns
 
-Capacity commitments, reservations and assignments are full CRUD, with `searchAllAssignments`
-and assignment `move`.
+Capacity commitments and reservations are full CRUD. Assignments support create, list, delete
+and `move`, plus `searchAllAssignments`; there is no per-assignment get or patch.
 
 The emulator **tracks the arithmetic**, which is the part worth testing: reservations cannot
 collectively hand out more slots than the commitments in that location bought, and the refusal

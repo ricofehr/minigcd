@@ -129,7 +129,11 @@ class ServiceDescriptor:
             if tail.startswith(f"/{version}/{version}/"):
                 tail = tail[len(version) + 1 :]
                 break
-        if tail.startswith("/") and tail.split("/", 2)[1] not in self.versions:
+        # Inserting a version is only safe for a service with a native root. Without one there
+        # is no way to tell an unversioned resource path from a route that is legitimately
+        # unversioned — STS serves ``POST /token`` beside ``POST /v1/token``, and rewriting the
+        # first into the second sent an OAuth2 form body to the token-exchange handler.
+        if self.native_root and tail.startswith("/") and tail.split("/", 2)[1] not in self.versions:
             tail = f"/{self.default_version}{tail}"
         return f"{self.native_root}{tail}"
 

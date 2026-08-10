@@ -29,8 +29,9 @@ Both are **generated rather than stored**: the directory comes from
 `minis3ns/domain/catalog.py`, and a document's method list comes from the live route table, so
 a discovery document cannot claim a method the emulator does not serve.
 
-The documents are thinner than Google's — parameters and schemas are not described, because the
-emulator has no schema registry to describe them from. They carry what a client uses to *reach*
+The documents are thinner than Google's — per-method parameters and resource schemas are not
+described, because the emulator has no schema registry to describe them from; the common query
+parameters (`alt`, `prettyPrint`, `quotaUser`) are. They carry what a client uses to *reach*
 an API (`rootUrl`, `basePath`, `servicePath`, `universeDomain`) and an honest list of methods.
 
 One detail worth knowing: `basePath` reflects **how you are attached**. In endpoint-override

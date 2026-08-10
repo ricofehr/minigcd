@@ -26,8 +26,9 @@ Source: <https://documentation.s3ns.fr/bigquery/docs/tpc-differences>
 
 ## In minis3ns
 
-Catalogs, databases and tables are full CRUD, plus table `rename`. Deleting a catalog removes
-its databases and tables; deleting a database removes its tables.
+Catalogs are create, read, list and delete; databases and tables add patch, and tables add
+`rename`. Deleting a catalog removes its databases and tables; deleting a database removes
+its tables.
 
 **Metadata only.** A table here records a `locationUri` and Hive options; the emulator does not
 read Iceberg metadata, does not validate that the location exists in Cloud Storage, and

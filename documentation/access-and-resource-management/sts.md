@@ -34,15 +34,19 @@ Three endpoints:
 - `POST /v1/token` — the RFC 8693 token exchange. Accepts a `subject_token` of any type and
   returns an access token, so both the workforce and the workload flow complete.
 - `POST /v1/introspect` — token introspection.
-- `POST /token` — the same exchange at the bare path some clients use.
+- `POST /token` — the OAuth2 client-credentials form some SDKs use to fetch a bearer
+  token. A different handler from the exchange above, not an alias for it.
 
 **Every credential is accepted.** The emulator does not validate the subject token's issuer,
 signature, audience or expiry, and it does not check that a workforce pool or provider exists.
 What this proves is that your client can complete the exchange and carry the result into a
 subsequent API call — not that your federation configuration is correct.
 
-In transparent mode `sts.s3nsapis.fr` and `oauth2.s3nsapis.fr` are both served, so
-service-account-key and federation flows complete without any client change.
+In transparent mode `sts.s3nsapis.fr` serves both paths, so service-account-key and
+federation flows complete without any client change. `minis3ns dns` also writes an
+`oauth2.s3nsapis.fr` line into `/etc/hosts` — useful for pinning the name away from the
+real host, but the gateway does not route on it, so a client that posts to
+`oauth2.s3nsapis.fr/token` gets a 404. Point it at `sts.s3nsapis.fr` instead.
 
 STS is exempt from the Service Usage gate: a project that could not exchange a token could
 never enable anything.
@@ -72,5 +76,6 @@ curl -s -X POST localhost:4599/sts/v1/token \
 ### Provision on S3NS
 
 Create the pool and provider with `google_iam_workforce_pool` and
-`google_iam_workforce_pool_provider` against real S3NS; the exchange above then works
-unchanged, with a genuine token from your identity provider in `subjectToken`.
+`google_iam_workforce_pool_provider` against real S3NS. The same exchange then works
+against the real `sts.s3nsapis.fr`, with a genuine token from your identity provider in
+`subjectToken` — do not send a real token to the emulator, which discards it unread.
