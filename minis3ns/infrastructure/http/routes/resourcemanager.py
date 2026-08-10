@@ -97,7 +97,7 @@ def build(context: "Context") -> list[Router]:
     @router.post("/v1/projects")
     async def create_project_v1(request: Request, params: dict[str, str]) -> Response:
         del params
-        project = service.create_project(await read_json(request))
+        project = service.create_project(_from_v1(await read_json(request)))
         context.serviceusage.bootstrap_project(project["projectId"])
         return json_response(_v1_operation(_as_v1(project)))
 
@@ -121,10 +121,7 @@ def build(context: "Context") -> list[Router]:
 
     @router.put("/v1/projects/{project}")
     async def update_project_v1(request: Request, params: dict[str, str]) -> Response:
-        body = await read_json(request)
-        # v1 spells the display name 'name'; v3 calls it 'displayName'.
-        if "name" in body:
-            body.setdefault("displayName", body["name"])
+        body = _from_v1(await read_json(request))
         return json_response(_as_v1(service.update_project(params["project"], body)))
 
     @router.delete("/v1/projects/{project}")
@@ -134,6 +131,27 @@ def build(context: "Context") -> list[Router]:
         return json_response({})
 
     return [router]
+
+
+def _from_v1(body: dict) -> dict:
+    """Translate a v1 request body into the v3 shape the service speaks.
+
+    Both fields differ, and both travel: ``google_project`` sends the display name as ``name``
+    and the hierarchy position as ``{"type": "folder", "id": "123"}``. Storing either verbatim
+    left the v3 record holding a v1-shaped value that nothing downstream could read.
+    """
+    translated = dict(body)
+    if isinstance(body.get("name"), str):
+        translated.setdefault("displayName", body["name"])
+    parent = body.get("parent")
+    if isinstance(parent, dict):
+        collection, identifier = parent.get("type"), parent.get("id")
+        translated["parent"] = (
+            f"{collection}s/{identifier}"
+            if isinstance(collection, str) and identifier is not None
+            else ""
+        )
+    return translated
 
 
 def _as_v1(project: dict) -> dict:
@@ -149,12 +167,16 @@ def _as_v1(project: dict) -> dict:
     }
 
 
-def _v1_parent(parent: str) -> dict:
-    """v3 says ``folders/123``; v1 says ``{"type": "folder", "id": "123"}``."""
-    if not parent or "/" not in parent:
+def _v1_parent(parent: object) -> dict:
+    """v3 says ``folders/123``; v1 says ``{"type": "folder", "id": "123"}``.
+
+    Tolerant of a non-string, because a v3 caller can store anything under ``parent`` and a
+    ``TypeError`` here would 500 every later read of that project.
+    """
+    if not isinstance(parent, str) or "/" not in parent:
         return {}
     collection, _, identifier = parent.partition("/")
-    return {"type": collection.rstrip("s"), "id": identifier}
+    return {"type": collection.removesuffix("s"), "id": identifier}
 
 
 def _v1_operation(project: dict) -> dict:

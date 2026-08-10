@@ -21,7 +21,7 @@ So minis3ns ships **guardrails that reject what S3NS rejects**. A multi-region b
 at development time, with an error naming the restriction and the alternative:
 
 ```console
-$ curl -X POST 'localhost:4599/storage/v1/b?project=s3ns:demo-project' -d '{"name":"x","location":"EU"}'
+$ curl -X POST 'localhost:4599/storage/v1/b?project=s3ns:demo-project' -d '{"name":"eu-bucket","location":"EU"}'
 {
   "error": {
     "code": 400,
@@ -47,6 +47,12 @@ Or run it in Docker:
 docker compose up -d
 curl localhost:4599/_minis3ns/health
 ```
+
+> The container binds `0.0.0.0` and `docker-compose.yml` publishes 4599 and 4600 without a
+> host restriction, so this makes the emulator reachable from your whole network — and on
+> Linux, Docker's iptables rules bypass the host firewall. Anyone who can reach the port can
+> read and write every emulated resource, and can point a Pub/Sub push subscription at an
+> internal host. Publish as `127.0.0.1:4599:4599` unless you are on a private Docker network.
 
 ## Run
 
@@ -109,8 +115,12 @@ unmodified application code runs untouched — see the
 ## Services
 
 One page per emulated API. Each covers what the service is, what Cloud de Confiance changes
-about it, what minis3ns actually implements (and where it stops), and a Terraform example you
-can validate locally and then provision on S3NS.
+about it, what minis3ns actually implements (and where it stops), and a Terraform example.
+
+Most examples both validate against the emulator and provision on S3NS. Where the Terraform
+provider cannot be pointed at the emulator for a resource, the page splits into **Validate
+against minis3ns** (a verified `curl`) and **Provision on S3NS** (the real HCL) and says why —
+see [known Terraform limitations](../README.md#known-terraform-limitations).
 
 ### Access and resource management
 
@@ -183,14 +193,14 @@ can validate locally and then provision on S3NS.
 
 ## Where products live
 
-Fourteen catalogued Cloud de Confiance products have no endpoint of their own — they are
+Eighteen catalogued Cloud de Confiance products have no endpoint of their own — they are
 resources inside another API, which is how Google organises them. If you are looking for one of
 these, follow the link:
 
 | Product | Documented in |
 |---|---|
 | Hyperdisk, Cloud GPUs, Shielded VM, Container-Optimized OS | [Compute Engine](compute/compute.md) |
-| Virtual Private Cloud, Cloud Load Balancing, Google Cloud Armor, Cloud NGFW | [Compute Engine](compute/compute.md) |
+| Virtual Private Cloud, Cloud Load Balancing, Google Cloud Armor, Cloud Next Generation Firewall | [Compute Engine](compute/compute.md) |
 | Cloud NAT, Cloud Router, Cloud VPN, Cloud Interconnect, Network Service Tiers, Private Service Connect | [Compute Engine](compute/compute.md) |
 | VPC Service Controls | [Access Context Manager](access-and-resource-management/accesscontextmanager.md) |
 | Cloud Audit Logs | [Cloud Logging](observability-and-monitoring/logging.md) |
@@ -205,6 +215,12 @@ It is a **development tool, not a security boundary**. It mints structurally val
 unverifiable tokens, accepts any credential, and never checks authorization —
 `testIamPermissions` answers yes to everything so Terraform plans stay clean. Do not expose it
 beyond localhost.
+
+It is also **not a containment boundary**. A few Terraform resources ignore their
+`*_custom_endpoint` and send requests to the real, publicly resolving `*.s3nsapis.fr` — most
+notably `google_service_account`. Pointing the provider at localhost does not guarantee your
+traffic stays there; see [IAM](access-and-resource-management/iam.md) and
+[known Terraform limitations](../README.md#known-terraform-limitations).
 
 Most services are **control-plane only**: a VM never boots, a GKE cluster has no Kubernetes API,
 no database listens behind a Cloud SQL instance, and `docker push` does not reach Artifact

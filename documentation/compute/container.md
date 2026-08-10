@@ -12,7 +12,7 @@ which removes most of the API surface people are used to.
 
 - **Autopilot only** (`cluster-mode`). GKE Standard clusters do not exist, so there are no
   node pools to create, size or upgrade — the control plane owns the nodes. A configuration
-  with `initial_node_count` or a `node_pool` block is refused.
+  without `enable_autopilot` is refused.
 - **VPC-native clusters only** (`vpc-native`). Route-based clusters are unavailable, so
   `ip_allocation_policy` with `use_ip_aliases = false` is refused.
 - **Release channels: Stable and Regular** (`release-channel`). There is no Rapid channel and
@@ -36,12 +36,21 @@ Autopilot cluster always has (`networkConfig`, `addonsConfig`, `autoscaling` wit
 That is not padding — the Terraform provider's cluster read dereferences those blocks without
 nil checks, and a thin response **panicked the provider process** twice during development.
 
+The `cluster-mode` check reads `autopilot.enabled` only, so `initialNodeCount` and
+`nodePools` in the request body are accepted and ignored rather than refused. Real S3NS
+rejects them; do not rely on the emulator to catch that one.
+
 **Control plane only — there is no Kubernetes API behind a cluster.** It gets an endpoint, a
 CA certificate and a `RUNNING` status, but `kubectl` will not talk to it. If you need a real
 cluster locally, run kind or k3d alongside; what minis3ns gives you is that your Terraform,
 your IAM wiring and your cluster configuration are valid for S3NS.
 
 ## Terraform
+
+> **Endpoint shape.** `container_custom_endpoint` is the one generated *without* a version segment —
+> `http://localhost:4599/container/` — because the provider appends `v1/` itself.
+> Including it produces a doubled path and a 404. `minis3ns tf-provider` gets this right;
+> hand-written overrides usually do not.
 
 ```hcl
 resource "google_container_cluster" "autopilot" {

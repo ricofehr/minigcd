@@ -29,8 +29,11 @@ Source: <https://documentation.s3ns.fr/artifact-registry/docs/tpc-differences>
 
 ## In minis3ns
 
-Implemented: repository CRUD with IAM, and packages, versions, tags, files and `dockerImages`
-underneath. The `registryUri` returned on a repository is the real S3NS form, so anything that
+Implemented: repository CRUD with IAM, and packages, versions, tags and `dockerImages`
+underneath. `files` is routed but always empty — files appear on a real registry as a side
+effect of a push, which the emulator does not implement.
+
+The `registryUri` returned on a repository is the real S3NS form, so anything that
 interpolates it into an image reference is validated.
 
 **Control plane only — `docker push` does not work.** The Docker Registry v2 blob protocol

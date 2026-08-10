@@ -39,7 +39,9 @@ a Google Cloud tutorial almost never names hardware that exists here.
 - **Regional load balancers only** (`load-balancer-scope`). Global backend services, URL maps,
   target proxies and forwarding rules do not exist. This is the restriction that breaks most
   copied load-balancing configurations.
-- **Premium network tier only** (`network-tier`). There is no Standard Tier.
+- **Premium network tier only** (`network-tier`). There is no Standard Tier. The emulator
+  checks this on forwarding rules; a reserved address asking for `STANDARD` is accepted
+  locally and would be refused by real S3NS.
 - **No backend buckets and no Cloud CDN** (`backend-type`); no serverless NEGs.
 - **No Google-managed certificates and no Certificate Manager** (`certificate-manager`) —
   upload a self-managed certificate.

@@ -30,8 +30,8 @@ distinguishing feature of this service in the emulator: `SELECT` returns real ro
 from the rows you inserted, rather than a canned response, so a test can assert on results and
 catch a wrong `GROUP BY`.
 
-Each dataset maps to a DuckDB schema named `<project>__<dataset>`; collapsing them would let
-one project overwrite another's tables.
+Each dataset maps to a DuckDB schema named `<project>__<dataset>`, with the `s3ns:` prefix
+stripped from the project; collapsing them would let one project overwrite another's tables.
 
 DuckDB is not BigQuery: dialect differences will show up in complex SQL, and BigQuery-specific
 constructs are not supported. Treat it as "the query ran and the arithmetic is right", not

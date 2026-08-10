@@ -37,9 +37,9 @@ routed by it — resolution returns what you registered.
 ## Terraform
 
 Service Directory has **no resources in the GA `google` provider** — they exist only in
-`google-beta`, and `google-beta` has no `service_directory_custom_endpoint` argument, so it
-cannot be pointed at the emulator. There is therefore no Terraform block that both validates
-here and provisions on S3NS.
+`google-beta` — and the GA provider has no `service_directory_custom_endpoint` argument for
+`minis3ns tf-provider` to emit, so there is no supported way to point them at the emulator.
+There is therefore no Terraform block that both validates here and provisions on S3NS.
 
 ### Validate against minis3ns
 

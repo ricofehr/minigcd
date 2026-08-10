@@ -22,8 +22,18 @@ REQUIRED_SECTIONS = ("## What it is", "## On Cloud de Confiance", "## In minis3n
 BACKTICKED = re.compile(r"`([a-z][a-z0-9-]*)`")
 """Any lower-case identifier in backticks. Intersected with the real rule ids, so exact."""
 
-HYPHENATED = re.compile(r"`([a-z][a-z0-9]*(?:-[a-z0-9]+)+)`")
-"""The kebab-case subset, used to spot a mistyped rule id rather than an exact match."""
+RULE_CITATION = re.compile(
+    r"(?:parity rule|fails with|refused with|Enforced by the)\s+`([a-z0-9-]+)`"
+)
+"""The forms the pages use to name a rule.
+
+Matching every kebab-case token instead would flag `network-endpoint-group` or
+`service-account` the moment someone wrote one, and point at the wrong problem.
+"""
+
+LINK = re.compile(r"\]\((?!https?:)([^)]+)\)")
+"""A relative markdown link. The fragment is stripped before resolving, not excluded — a
+pattern that refused to match `#` skipped `../README.md#transparent-mode` entirely."""
 
 
 def folder_for(category: str) -> str:
@@ -33,6 +43,20 @@ def folder_for(category: str) -> str:
 
 def page_for(service: catalog.ServiceDescriptor) -> Path:
     return DOCS / folder_for(service.category) / f"{service.key}.md"
+
+
+def _link_targets(text: str) -> list[str]:
+    return LINK.findall(text)
+
+
+def _resolve(base: Path, target: str) -> Path:
+    """Resolve a link relative to ``base``, dropping any fragment.
+
+    ``base / target`` alone would let an absolute target silently escape the folder, because
+    pathlib lets an absolute right-hand operand win.
+    """
+    path = target.split("#", 1)[0] or "README.md"
+    return (base / path.lstrip("/")).resolve()
 
 
 EMULATED = list(catalog.emulated())
@@ -47,10 +71,6 @@ class TestCoverage:
     def test_every_page_belongs_to_a_service(self):
         expected = {page_for(service) for service in EMULATED}
         assert set(PAGES) == expected
-
-    def test_one_folder_per_service_family(self):
-        folders = {path.parent.name for path in PAGES}
-        assert folders == {folder_for(service.category) for service in EMULATED}
 
 
 class TestPageStructure:
@@ -99,14 +119,19 @@ class TestIndex:
         assert link in readme, f"documentation/README.md does not link {link}"
 
     def test_every_readme_link_resolves(self, readme):
-        for target in re.findall(r"\]\((?!https?:)([^)#]+)\)", readme):
-            assert (DOCS / target).resolve().exists(), f"broken link in README: {target}"
+        for target in _link_targets(readme):
+            assert _resolve(DOCS, target).exists(), f"broken link in README: {target}"
 
     def test_page_cross_links_resolve(self):
         for page in PAGES:
-            for target in re.findall(r"\]\((?!https?:)([^)#]+)\)", page.read_text()):
-                resolved = (page.parent / target).resolve()
-                assert resolved.exists(), f"broken link in {page.name}: {target}"
+            for target in _link_targets(page.read_text()):
+                assert _resolve(
+                    page.parent, target
+                ).exists(), f"broken link in {page.name}: {target}"
+
+    def test_the_transparent_mode_link_is_actually_checked(self):
+        """A link carrying a fragment used to be skipped by the pattern, not verified."""
+        assert "../README.md#transparent-mode" in _link_targets((DOCS / "README.md").read_text())
 
 
 class TestParityRuleCitations:
@@ -117,19 +142,8 @@ class TestParityRuleCitations:
 
     @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.stem)
     def test_cited_rules_exist(self, page, known_rules):
-        """Catch a mistyped rule id without flagging every kebab-case word.
-
-        A page is full of identifiers that look alike — ``u-france-east1``,
-        ``hyperdisk-balanced``, ``db-perf-optimized-C-4``. Only tokens sharing a first segment
-        with a real rule are treated as rule citations, which is enough to catch ``sql-tiers``
-        or ``armor-tiers`` while ignoring the rest.
-        """
-        families = {rule.split("-")[0] for rule in known_rules if "-" in rule}
-        unknown = {
-            token
-            for token in HYPHENATED.findall(page.read_text())
-            if token.split("-")[0] in families and token not in known_rules
-        }
+        """A rule named in prose must be a real rule — catches a typo, not every identifier."""
+        unknown = set(RULE_CITATION.findall(page.read_text())) - known_rules
         assert not unknown, f"{page.name} cites unknown parity rule(s) {sorted(unknown)}"
 
     def test_the_documented_rules_are_actually_cited(self, known_rules):

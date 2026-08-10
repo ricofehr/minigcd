@@ -25,8 +25,8 @@ Source: <https://documentation.s3ns.fr/storage/docs/tpc-differences>
 
 Buckets and objects with real payload storage — this is one of the services where the data
 plane is genuine, not stubbed. Implemented: bucket CRUD and IAM, object upload via simple
-media, multipart and **chunked resumable** upload, download, copy, compose, delete, and listing
-with `prefix` and `delimiter` so "directory" listings behave.
+media, multipart and **chunked resumable** upload, download, copy, delete, and listing with
+`prefix` and `delimiter` so "directory" listings behave.
 
 Objects are held in an object store that is in-memory by default and on the filesystem when
 `MINIS3NS_PERSIST` is set; `POST /_minis3ns/reset` clears both the metadata and the payloads,
@@ -36,8 +36,8 @@ The `mediaLink` returned on an object points back at the emulator rather than at
 `storage.s3nsapis.fr`, because `google-cloud-storage` follows that link literally when
 downloading — in endpoint-override mode it has to resolve locally.
 
-Not implemented: object lifecycle management, retention policies, versioning, notifications and
-signed URLs.
+Not implemented: `compose`, object lifecycle management, retention policies, versioning,
+notifications and signed URLs.
 
 ## Terraform
 

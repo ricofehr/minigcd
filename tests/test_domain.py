@@ -170,8 +170,25 @@ class TestSyntheticPathNormalisation:
 
     Cloud SQL has one of each — a handwritten client that appends ``sql/v1beta4/`` and a
     generated one that appends only ``projects/...`` — so both shapes reach the same endpoint
-    and both have to normalise to the same native path. Found by the OpenTofu fixture.
+    and both have to normalise to the same native path. Cloud Monitoring supplies a third,
+    appending a version to an endpoint that already carries one. All three were found by
+    applying real Terraform against the emulator.
     """
+
+    def test_a_repeated_version_is_collapsed(self):
+        """The Cloud Monitoring client turns ``/monitoring/v3/`` into ``/v3/v3/...``."""
+        resolved = catalog.resolve_path("/monitoring/v3/v3/projects/p/metricDescriptors")
+        assert resolved is not None
+        assert resolved == (catalog.get("monitoring"), "/v3/projects/p/metricDescriptors")
+
+    def test_a_version_is_not_inserted_for_a_rootless_service(self):
+        """STS serves ``POST /token`` beside ``POST /v1/token``; they are different handlers.
+
+        Inserting the version here rewrote the OAuth2 endpoint into the token-exchange one.
+        """
+        resolved = catalog.resolve_path("/sts/token")
+        assert resolved is not None
+        assert resolved == (catalog.get("sts"), "/token")
 
     @pytest.mark.parametrize(
         ("path", "expected"),

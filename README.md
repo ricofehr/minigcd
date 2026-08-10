@@ -29,7 +29,7 @@ project id without the prefix, an API that Cloud de Confiance does not offer. mi
 those **locally, at development time**, with an error naming the restriction:
 
 ```console
-$ curl -X POST 'localhost:4599/storage/v1/b?project=s3ns:demo-project' -d '{"name":"x","location":"EU"}'
+$ curl -X POST 'localhost:4599/storage/v1/b?project=s3ns:demo-project' -d '{"name":"eu-bucket","location":"EU"}'
 {
   "error": {
     "code": 400,
