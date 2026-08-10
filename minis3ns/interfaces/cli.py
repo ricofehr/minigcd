@@ -186,8 +186,20 @@ def _catalog(args: argparse.Namespace) -> int:
                         "availability": service.availability.value,
                         "endpoint": service.service_name(),
                         "syntheticRoot": service.synthetic_root,
+                        "alsoServes": [
+                            product.title for product in catalog.products_served_by(service.key)
+                        ],
                     }
                     for service in catalog.CATALOG
+                ]
+                + [
+                    {
+                        "title": product.title,
+                        "category": product.category,
+                        "availability": "emulated" if product.served_by else "no-api",
+                        "servedBy": product.served_by,
+                    }
+                    for product in catalog.PRODUCTS
                 ],
                 indent=2,
             )
@@ -204,8 +216,24 @@ def _catalog(args: argparse.Namespace) -> int:
         for service in services:
             mark = "ok " if service.is_emulated else "-- "
             print(f"  {mark} {service.title:<38} {service.service_name()}")
+            # Several catalogued products share one endpoint — Cloud Armor is Compute Engine.
+            # Listing them under it keeps this output a mirror of documentation.s3ns.fr.
+            for product in catalog.products_served_by(service.key):
+                print(f"       {product.title:<38} (same endpoint)")
         print()
-    print(f"{len(catalog.emulated())}/{len(catalog.CATALOG)} products emulated (ok = emulated).")
+
+    no_api = [product for product in catalog.PRODUCTS if product.served_by is None]
+    if no_api:
+        print("No API surface (client-side tooling)")
+        for product in no_api:
+            print(f"   -- {product.title}")
+        print()
+
+    served = len(catalog.PRODUCTS) - len(no_api)
+    print(
+        f"{len(catalog.emulated())}/{len(catalog.CATALOG)} APIs emulated (ok = emulated), "
+        f"covering {len(catalog.emulated()) + served} catalogued products."
+    )
     return 0
 
 

@@ -92,6 +92,126 @@ class TestCatalog:
         assert catalog.by_service_name("storage.s3nsapis.fr") is storage
         assert catalog.by_service_name("spanner.s3nsapis.fr") is None
 
+    def test_the_whole_s3ns_catalog_is_emulated(self):
+        assert [service.key for service in catalog.CATALOG if not service.is_emulated] == []
+
+    def test_every_catalogued_product_resolves_to_an_api_or_says_it_has_none(self):
+        """``minis3ns catalog`` has to name every S3NS product, not every endpoint."""
+        for product in catalog.PRODUCTS:
+            if product.served_by is not None:
+                assert catalog.get(product.served_by) is not None, product.title
+
+    def test_compute_serves_the_networking_products(self):
+        titles = {product.title for product in catalog.products_served_by("compute")}
+        assert {"Google Cloud Armor", "Cloud Load Balancing", "Cloud NAT"} <= titles
+
+
+class TestNativePathRouting:
+    """Nine APIs share the bare ``/v1/projects`` root; only a segment pattern separates them.
+
+    Getting one of these wrong shadows another service, so every new pattern gets a case.
+    """
+
+    @pytest.mark.parametrize(
+        ("path", "expected_key"),
+        [
+            ("/v1/projects/p/locations/l/keyRings/r/cryptoKeys/k", "cloudkms"),
+            ("/v1/projects/p/locations/l/repositories/repo", "artifactregistry"),
+            ("/v1/projects/p/locations/l/namespaces/ns/services/s", "servicedirectory"),
+            ("/v1/projects/p/locations/l/reservations/r/assignments", "bigqueryreservation"),
+            ("/v1/projects/p/locations/l/capacityCommitments/c", "bigqueryreservation"),
+            ("/v1/projects/p/locations/l/catalogs/c/databases/d", "biglake"),
+            ("/v1/projects/p/locations/l/clusters/c", "container"),
+            ("/v1/accessPolicies/1/servicePerimeters/p", "accesscontextmanager"),
+            ("/v1/projects/p/approvalRequests/r", "accessapproval"),
+            ("/v1/organizations/1/accessApprovalSettings", "accessapproval"),
+            ("/v2/projects/p/policies/constraints/x", "orgpolicy"),
+            ("/v2/organizations/1/customConstraints/c", "orgpolicy"),
+            ("/dns/v1/projects/p/managedZones", "dns"),
+            ("/sql/v1beta4/projects/p/instances", "sqladmin"),
+            ("/discovery/v1/apis", "discovery"),
+        ],
+    )
+    def test_native_paths_resolve_to_the_right_service(self, path, expected_key):
+        resolved = catalog.resolve_path(path)
+        assert resolved is not None, path
+        assert resolved[0].key == expected_key
+
+    @pytest.mark.parametrize(
+        ("path", "expected_key"),
+        [
+            ("/cloudkms/v1/projects/p/locations/l/keyRings", "cloudkms"),
+            ("/servicedirectory/v1/projects/p/locations/l/namespaces", "servicedirectory"),
+            ("/orgpolicy/v2/projects/p/policies", "orgpolicy"),
+            ("/biglake/v1/projects/p/locations/l/catalogs", "biglake"),
+            ("/accessapproval/v1/projects/p/approvalRequests", "accessapproval"),
+        ],
+    )
+    def test_synthetic_roots_win_over_a_coincidental_native_match(self, path, expected_key):
+        resolved = catalog.resolve_path(path)
+        assert resolved is not None and resolved[0].key == expected_key
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/v1/projects/p/topics/t",
+            "/v1/projects/p/subscriptions/s",
+            "/v1/projects/p/serviceAccounts/a",
+            "/v1/projects/p/services",
+            "/v1/projects/p/locations/l/secrets/s",
+        ],
+    )
+    def test_the_new_patterns_do_not_swallow_their_neighbours(self, path):
+        assert catalog.resolve_path(path) is None
+
+
+class TestSyntheticPathNormalisation:
+    """The Terraform provider bundles clients that disagree about a ``*_custom_endpoint``.
+
+    Cloud SQL has one of each — a handwritten client that appends ``sql/v1beta4/`` and a
+    generated one that appends only ``projects/...`` — so both shapes reach the same endpoint
+    and both have to normalise to the same native path. Found by the OpenTofu fixture.
+    """
+
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            # The handwritten client repeats the native root.
+            (
+                "/sqladmin/sql/v1beta4/projects/p/instances",
+                "/sql/v1beta4/projects/p/instances",
+            ),
+            # The generated client omits the version.
+            (
+                "/sqladmin/projects/p/instances/i/databases",
+                "/sql/v1beta4/projects/p/instances/i/databases",
+            ),
+            # And the plain synthetic form still works.
+            ("/sqladmin/v1beta4/projects/p/instances", "/sql/v1beta4/projects/p/instances"),
+        ],
+    )
+    def test_cloud_sql_accepts_every_shape_its_clients_send(self, path, expected):
+        resolved = catalog.resolve_path(path)
+        assert resolved is not None
+        assert resolved == (catalog.get("sqladmin"), expected)
+
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            ("/storage/v1/b", "/storage/v1/b"),
+            ("/bigquery/v2/projects/p/datasets", "/bigquery/v2/projects/p/datasets"),
+            ("/dns/v1/projects/p/managedZones", "/dns/v1/projects/p/managedZones"),
+            ("/compute/v1/projects/p/global/networks", "/compute/v1/projects/p/global/networks"),
+        ],
+    )
+    def test_the_normalisation_leaves_well_formed_paths_alone(self, path, expected):
+        resolved = catalog.resolve_path(path)
+        assert resolved is not None and resolved[1] == expected
+
+    def test_a_service_without_a_native_root_is_untouched(self):
+        resolved = catalog.resolve_path("/pubsub/v1/projects/p/topics/t")
+        assert resolved is not None and resolved[1] == "/v1/projects/p/topics/t"
+
 
 class TestNames:
     @pytest.mark.parametrize("project_id", ["s3ns:demo-project", "demo-project"])

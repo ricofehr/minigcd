@@ -66,13 +66,23 @@ class TestCli:
         output = capsys.readouterr().out
         assert "ok  Cloud Storage" in output
         assert "ok  Compute Engine" in output
-        assert "--  Cloud SQL" in output
-        assert "products emulated" in output
+        assert "ok  Cloud SQL" in output
+        assert "APIs emulated" in output
+
+    def test_catalog_names_products_that_share_another_products_endpoint(self, capsys):
+        """Cloud Armor has no endpoint of its own, but a reader still has to find it."""
+        assert cli.main(["catalog"]) == 0
+        output = capsys.readouterr().out
+        assert "Google Cloud Armor" in output
+        assert "Cloud NAT" in output
+        assert "Cloud Code" in output
 
     def test_catalog_json_is_machine_readable(self, capsys):
         assert cli.main(["catalog", "--json"]) == 0
-        services = json.loads(capsys.readouterr().out)
-        assert {service["key"] for service in services} >= {"storage", "pubsub"}
+        entries = json.loads(capsys.readouterr().out)
+        assert {entry.get("key") for entry in entries} >= {"storage", "pubsub"}
+        armor = next(entry for entry in entries if entry["title"] == "Google Cloud Armor")
+        assert armor["servedBy"] == "compute"
 
     def test_tf_provider(self, capsys):
         assert cli.main(["tf-provider", "--project", "s3ns:my-project"]) == 0

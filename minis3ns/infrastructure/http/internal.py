@@ -70,9 +70,22 @@ def build_internal_routes(context: "Context", gateway: "Gateway") -> list[Route]
                         "versions": list(service.versions),
                         "terraformEndpoint": service.terraform_endpoint,
                         "gcloudOverride": service.gcloud_override,
+                        "alsoServes": [
+                            product.title for product in catalog.products_served_by(service.key)
+                        ],
                     }
                     for service in catalog.CATALOG
-                ]
+                ],
+                # Catalogued products that are not APIs of their own: either another API
+                # serves them (Cloud Armor is Compute Engine) or they have no API at all.
+                "products": [
+                    {
+                        "title": product.title,
+                        "category": product.category,
+                        "servedBy": product.served_by,
+                    }
+                    for product in catalog.PRODUCTS
+                ],
             }
         )
 

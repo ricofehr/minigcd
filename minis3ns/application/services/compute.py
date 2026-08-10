@@ -16,10 +16,14 @@ from typing import Any, Iterable
 
 from ...domain import machines
 from ...domain.errors import AlreadyExists, FailedPrecondition, InvalidArgument, NotFound
-from ...domain.names import validate_gce_name
+from ...domain.names import numeric_id as _numeric_id
+from ...domain.names import short_name as _short
+from ...domain.names import synthetic_address, validate_gce_name
 from ...domain.operation import OperationScope, OperationTarget, compute_operation
 from ..payload import as_bool, as_dict, as_dict_list, as_int, as_list, as_str
 from .base import ServiceDeps
+from .compute_hybrid import HybridConnectivityMixin
+from .compute_lb import LoadBalancingMixin
 
 INSTANCES = "gce_instances"
 DISKS = "gce_disks"
@@ -42,7 +46,7 @@ EPHEMERAL_IP_PREFIX = "35.190"
 OPERATION_USER = "minis3ns@localhost"
 
 
-class ComputeService:
+class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
     """Use cases for compute.s3nsapis.fr."""
 
     def __init__(self, deps: ServiceDeps):
@@ -1134,8 +1138,7 @@ class ComputeService:
         self.deps.store.put(DISKS, f"{project_id}/{zone}/{name}", disk)
 
     def _allocate_external_ip(self, seed: str) -> str:
-        digest = _numeric_id(seed)
-        return f"{EPHEMERAL_IP_PREFIX}.{int(digest) % 254 + 1}.{int(digest) // 254 % 254 + 1}"
+        return synthetic_address(EPHEMERAL_IP_PREFIX, seed)
 
     def _operation(
         self,
@@ -1177,17 +1180,6 @@ def _required_name(payload: dict[str, Any]) -> str:
 
 def _generated_disk_name(instance_name: str, index: int) -> str:
     return instance_name if index == 0 else f"{instance_name}-disk-{index}"
-
-
-def _short(value: str) -> str:
-    """Compute Engine accepts bare names and full URLs interchangeably."""
-    return value.rstrip("/").rsplit("/", 1)[-1] if value else ""
-
-
-def _numeric_id(seed: str) -> str:
-    """Stable synthetic resource id, so repeated runs produce the same value."""
-    total = sum(ord(character) * (index + 1) for index, character in enumerate(seed))
-    return str(1000000000000000000 + total * 7919 % 899999999999999999)
 
 
 def _first_host(cidr: str) -> str:

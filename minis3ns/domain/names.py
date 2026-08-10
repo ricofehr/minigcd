@@ -1,7 +1,12 @@
-"""Resource-name parsing and validation.
+"""Resource-name parsing and validation, plus the deterministic synthesis helpers.
 
 GCP resource names are structured strings (``projects/p/topics/t``) and most API errors in
 practice come from getting them wrong, so the parsing lives in the domain.
+
+:func:`numeric_id` and :func:`synthetic_address` sit here for a related reason: the emulator
+has to invent ids and addresses, and inventing them *randomly* makes a persisted emulator
+report a different value after every restart, which reads as drift. Both are pure functions
+of a seed.
 """
 
 from __future__ import annotations
@@ -69,6 +74,30 @@ def validate_bigquery_id(kind: str, value: str) -> str:
             f"Invalid {kind} id {value!r}: only letters, numbers and underscores are allowed."
         )
     return value
+
+
+def numeric_id(seed: str) -> str:
+    """Stable synthetic resource id, so repeated runs produce the same value.
+
+    Deterministic on purpose: ``hash()`` is salted per process, so an id built from it would
+    change on every restart and show up as drift in a persisted emulator.
+    """
+    total = sum(ord(character) * (index + 1) for index, character in enumerate(seed))
+    return str(1000000000000000000 + total * 7919 % 899999999999999999)
+
+
+def synthetic_address(prefix: str, seed: str) -> str:
+    """A stable IPv4 address in ``prefix``, e.g. ``synthetic_address("35.190", key)``.
+
+    ``prefix`` supplies the first two octets; the last two are derived from the seed.
+    """
+    digest = int(numeric_id(seed))
+    return f"{prefix}.{digest % 254 + 1}.{digest // 254 % 254 + 1}"
+
+
+def short_name(value: str) -> str:
+    """GCP accepts a bare name and a full resource URL interchangeably; keep the last segment."""
+    return value.rstrip("/").rsplit("/", 1)[-1] if value else ""
 
 
 def parse(name: str, *pattern: str) -> dict[str, str]:

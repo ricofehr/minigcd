@@ -119,6 +119,20 @@ HYPERDISK_BALANCED = DiskType(
 
 DISK_TYPES: tuple[DiskType, ...] = (HYPERDISK_BALANCED,)
 
+SQL_TIERS: tuple[str, ...] = tuple(f"db-perf-optimized-C-{cpus}" for cpus in C3_SIZES)
+"""Cloud SQL machine types.
+
+Cloud SQL in Cloud de Confiance runs on the same C3 shapes Compute Engine offers, which is
+why the vCPU counts are :data:`C3_SIZES` rather than a second hand-maintained list.
+https://documentation.s3ns.fr/sql/docs/tpc-differences
+"""
+
+SQL_STORAGE_TYPES: tuple[str, ...] = (
+    "HYPERDISK_BALANCED",
+    "HYPERDISK_BALANCED_HIGH_AVAILABILITY",
+)
+"""Cloud SQL sees Hyperdisk under a screaming-snake name; ``PD_SSD`` and ``PD_HDD`` are gone."""
+
 H100 = AcceleratorType(
     name="nvidia-h100-80gb",
     description="NVIDIA H100 80GB",

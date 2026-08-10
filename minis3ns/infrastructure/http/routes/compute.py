@@ -13,6 +13,7 @@ from starlette.responses import Response
 
 from ..envelope import json_response
 from ..router import Router, read_json
+from . import compute_hybrid, compute_lb
 
 if TYPE_CHECKING:
     from ....context import Context
@@ -313,6 +314,24 @@ def build(context: "Context") -> list[Router]:
             )
         )
 
+    @router.delete(f"{BASE}/regions/{{region}}/operations/{{operation}}")
+    async def delete_regional_operation(request: Request, params: dict[str, str]) -> Response:
+        del request
+        service.delete_operation(
+            params["project"], f"regions/{params['region']}", params["operation"]
+        )
+        return json_response({})
+
+    @router.get(f"{BASE}/regions/{{region}}/operations")
+    async def list_regional_operations(request: Request, params: dict[str, str]) -> Response:
+        del request
+        return json_response(
+            _list(
+                "compute#operationList",
+                service.list_operations(params["project"], f"regions/{params['region']}"),
+            )
+        )
+
     @router.post(f"{BASE}/global/operations/{{operation}}/wait")
     async def wait_global_operation(request: Request, params: dict[str, str]) -> Response:
         del request
@@ -569,6 +588,11 @@ def build(context: "Context") -> list[Router]:
         del request
         context.ensure_project(params["project"])
         return json_response(service.get_project(params["project"]))
+
+    # Load balancing, Cloud Armor, Cloud NGFW and hybrid connectivity are all Compute Engine
+    # resources; they register onto this same router from their own modules.
+    compute_lb.register(router, context)
+    compute_hybrid.register(router, context)
 
     return [router]
 

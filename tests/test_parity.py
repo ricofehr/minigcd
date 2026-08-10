@@ -84,6 +84,194 @@ class TestParityRules:
         assert ParityMode.parse(raw) == expected
 
 
+class TestCatalogCompletionRules:
+    """One case per rule added when the rest of the S3NS catalog was emulated.
+
+    Each names a restriction from that product's ``tpc-differences`` page.
+    """
+
+    def test_kms_global_location_is_accepted(self):
+        """``global`` exists in Cloud KMS, and contains only ``u-france-east1``."""
+        STRICT.check_kms_location("global")
+        STRICT.check_kms_location("u-france-east1")
+
+    def test_kms_rejects_a_google_region(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_kms_location("europe-west1")
+        assert raised.value.rule == "single-region"
+
+    @pytest.mark.parametrize("level", ["HSM", "HSM_SINGLE_TENANT", "EXTERNAL", "EXTERNAL_VPC"])
+    def test_only_software_keys_exist(self, level):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_protection_level(level)
+        assert raised.value.rule == "kms-protection-level"
+
+    def test_software_protection_and_an_absent_level_pass(self):
+        STRICT.check_protection_level("SOFTWARE")
+        STRICT.check_protection_level(None)
+
+    @pytest.mark.parametrize("version", ["SQLSERVER_2019_STANDARD", "SQLSERVER_2022_ENTERPRISE"])
+    def test_cloud_sql_for_sql_server_is_refused(self, version):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_database_version(version)
+        assert raised.value.rule == "sql-engine"
+
+    @pytest.mark.parametrize("version", ["POSTGRES_16", "MYSQL_8_0", None])
+    def test_supported_engines_pass(self, version):
+        STRICT.check_database_version(version)
+
+    def test_only_enterprise_plus_exists(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_sql_edition("ENTERPRISE")
+        assert raised.value.rule == "sql-edition"
+
+    def test_sql_tier_names_the_available_shapes(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_sql_tier("db-n1-standard-1")
+        assert "db-perf-optimized-C-176" in raised.value.message
+
+    @pytest.mark.parametrize("storage", ["PD_SSD", "PD_HDD"])
+    def test_cloud_sql_has_no_persistent_disk(self, storage):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_sql_storage(storage)
+        assert raised.value.rule == "sql-storage"
+
+    def test_iam_auth_for_a_service_account_is_allowed(self):
+        STRICT.check_sql_iam_user_type("CLOUD_IAM_SERVICE_ACCOUNT")
+        with pytest.raises(S3nsUnsupported):
+            STRICT.check_sql_iam_user_type("CLOUD_IAM_USER")
+
+    @pytest.mark.parametrize("repository_format", ["NPM", "MAVEN", "PYTHON"])
+    def test_artifact_registry_offers_three_formats(self, repository_format):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_repository_format(repository_format)
+        assert raised.value.rule == "artifact-format"
+
+    @pytest.mark.parametrize("repository_format", ["DOCKER", "APT", "YUM"])
+    def test_the_available_formats_pass(self, repository_format):
+        STRICT.check_repository_format(repository_format)
+
+    def test_remote_repositories_are_refused(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_repository_mode("REMOTE_REPOSITORY")
+        assert raised.value.rule == "artifact-mode"
+
+    def test_public_dns_zones_are_refused(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_zone_visibility("public")
+        assert raised.value.rule == "dns-visibility"
+        STRICT.check_zone_visibility("private")
+
+    def test_global_load_balancer_resources_are_refused(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_regional_scope("backend services", "global")
+        assert raised.value.rule == "load-balancer-scope"
+        STRICT.check_regional_scope("backend services", "region")
+
+    def test_standard_network_tier_is_refused(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_network_tier("STANDARD")
+        assert raised.value.rule == "network-tier"
+        STRICT.check_network_tier("PREMIUM")
+
+    def test_backend_buckets_are_refused(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_backend({"group": "projects/p/global/backendBuckets/static"})
+        assert raised.value.rule == "backend-type"
+        STRICT.check_backend({"group": "projects/p/zones/z/instanceGroups/ig"})
+
+    def test_managed_certificates_are_refused(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_managed_certificate({"managed": {"domains": ["x.fr"]}})
+        assert raised.value.rule == "certificate-manager"
+        STRICT.check_managed_certificate({"type": "SELF_MANAGED"})
+
+    def test_cloud_armor_enterprise_features_are_refused(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_security_policy(
+                {"adaptiveProtectionConfig": {"layer7DdosDefenseConfig": {"enable": True}}}
+            )
+        assert raised.value.rule == "armor-tier"
+
+    def test_adaptive_protection_turned_off_is_not_a_violation(self):
+        """The Terraform provider emits the block with ``enable = false``; that is not a use."""
+        STRICT.check_security_policy(
+            {"adaptiveProtectionConfig": {"layer7DdosDefenseConfig": {"enable": False}}}
+        )
+
+    def test_a_plain_cloud_armor_policy_passes(self):
+        STRICT.check_security_policy(
+            {"type": "CLOUD_ARMOR", "rules": [{"priority": 1, "action": "deny(403)"}]}
+        )
+
+    def test_ngfw_enterprise_features_are_refused(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_firewall_policy_rule({"tlsInspect": True})
+        assert raised.value.rule == "ngfw-tier"
+        STRICT.check_firewall_policy_rule({"action": "allow"})
+
+    @pytest.mark.parametrize("interconnect_type", ["PARTNER", "CROSS_CLOUD"])
+    def test_only_dedicated_interconnect_exists(self, interconnect_type):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_interconnect_type(interconnect_type)
+        assert raised.value.rule == "interconnect-type"
+
+    def test_perimeter_bridges_are_refused(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_perimeter_type("PERIMETER_TYPE_BRIDGE")
+        assert raised.value.rule == "vpc-sc-bridge"
+        STRICT.check_perimeter_type("PERIMETER_TYPE_REGULAR")
+
+    def test_perimeter_services_are_limited_to_the_supported_apis(self):
+        STRICT.check_perimeter_services(["storage.s3nsapis.fr", "bigquery.s3nsapis.fr"])
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_perimeter_services(["run.s3nsapis.fr"])
+        assert raised.value.rule == "vpc-sc-service"
+
+    def test_perimeter_services_follow_the_universe(self):
+        """The supported list is catalog keys, so it survives a different universe domain."""
+        from minis3ns.domain.universe import Universe
+
+        rules = ParityRules(universe=Universe(api_domain="example.test"))
+        rules.check_perimeter_services(["storage.example.test"])
+        with pytest.raises(S3nsUnsupported):
+            rules.check_perimeter_services(["storage.s3nsapis.fr"])
+
+    @pytest.mark.parametrize(
+        "rule",
+        [
+            {"ingressFrom": {"identities": ["serviceAccount:a@b.fr"]}},
+            {"ingressFrom": {"identityType": "ANY_SERVICE_ACCOUNT"}},
+            {"egressFrom": {"sources": [{"resource": "//compute/networks/vpc"}]}},
+            {"ingressTo": {"operations": [{"methodSelectors": [{"method": "get"}]}]}},
+        ],
+    )
+    def test_perimeter_rules_cannot_name_what_s3ns_forbids(self, rule):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_perimeter_rule(rule)
+        assert raised.value.rule == "vpc-sc-rule"
+
+    def test_a_user_identity_in_a_perimeter_rule_passes(self):
+        STRICT.check_perimeter_rule({"ingressFrom": {"identities": ["user:a@example.fr"]}})
+
+    @pytest.mark.parametrize(
+        ("method", "argument"),
+        [
+            ("check_protection_level", "HSM"),
+            ("check_database_version", "SQLSERVER_2019_STANDARD"),
+            ("check_repository_format", "NPM"),
+            ("check_zone_visibility", "public"),
+            ("check_network_tier", "STANDARD"),
+            ("check_interconnect_type", "PARTNER"),
+        ],
+    )
+    def test_warn_mode_downgrades_every_new_rule(self, caplog, method, argument):
+        rules = ParityRules(mode=ParityMode.WARN)
+        with caplog.at_level(logging.WARNING, logger="minis3ns.parity"):
+            getattr(rules, method)(argument)
+        assert "Cloud de Confiance" in caplog.text
+
+
 class TestParityOverHttp:
     def test_multi_region_bucket_is_rejected_with_a_parity_detail(self, client):
         response = client.post(
@@ -109,8 +297,23 @@ class TestParityOverHttp:
         assert response.status_code == 400
         assert response.json()["error"]["details"][0]["rule"] == "catalog"
 
-    def test_catalogued_but_unimplemented_product_returns_unimplemented(self, client):
-        response = client.get(f"/sqladmin/v1beta4/projects/{PROJECT}/instances")
+    def test_catalogued_but_unimplemented_product_returns_unimplemented(self, client, monkeypatch):
+        """Every product in the S3NS catalog is emulated, so this needs a stand-in.
+
+        The branch is still live behaviour, not dead code: ``Availability.PLANNED`` is what a
+        newly catalogued Cloud de Confiance product gets before its use cases are written, and
+        answering 501 rather than a confusing 404 is the contract for that window.
+        """
+        planned = catalog.ServiceDescriptor(
+            key="futureservice",
+            title="Future Service",
+            host_prefix="futureservice",
+            native_root="",
+            versions=("v1",),
+            category="Compute",
+        )
+        monkeypatch.setattr(catalog, "CATALOG", (*catalog.CATALOG, planned))
+        response = client.get(f"/futureservice/v1/projects/{PROJECT}/things")
         assert response.status_code == 501
         assert response.json()["error"]["status"] == "UNIMPLEMENTED"
         assert "not yet emulated" in response.json()["error"]["message"]

@@ -17,6 +17,11 @@ would see:
     ``/<key>/<version>/...``, e.g. ``/pubsub/v1/projects/p/topics/t``. Needed because a
     dozen S3NS APIs all live under a bare ``/v1/projects`` and cannot be told apart by path
     alone on a shared port. The generated Terraform and gcloud configuration uses this form.
+
+The catalog page lists *products*, not APIs, and the two do not correspond one-to-one:
+Hyperdisk, Cloud Armor and Cloud NAT are all Compute Engine, and the Cloud Code plugins have
+no API at all. :data:`PRODUCTS` records those so the catalog output stays a faithful mirror
+of the S3NS product list without inventing endpoints nobody calls.
 """
 
 from __future__ import annotations
@@ -41,7 +46,7 @@ class Availability(Enum):
 
 @dataclass(frozen=True)
 class ServiceDescriptor:
-    """One S3NS product and everything the emulator needs to know about it."""
+    """One S3NS API and everything the emulator needs to know about it."""
 
     key: str
     """Short internal id and synthetic path root, e.g. ``storage``."""
@@ -100,9 +105,45 @@ class ServiceDescriptor:
         return self.versions[0]
 
     def to_native(self, path: str) -> str:
-        """Rewrite a synthetic path into the native one, e.g. ``/pubsub/v1/x`` -> ``/v1/x``."""
+        """Rewrite a synthetic path into the native one, e.g. ``/pubsub/v1/x`` -> ``/v1/x``.
+
+        Two normalisations, both forced by the Terraform provider bundling clients that
+        disagree about what a ``*_custom_endpoint`` contains. Cloud SQL has one of each:
+
+        *Idempotent in the native root* — the handwritten client appends ``sql/v1beta4/``
+        itself, which without this produced ``/sql/v1beta4/sql/v1beta4/projects/...``.
+
+        *The version is inserted when the client omitted it* — the generated client then
+        appends only ``projects/...``, giving ``/sql/projects/...``. Rather than register
+        every route twice, the missing version is filled in here.
+        """
         remainder = path[len(self.synthetic_root) :]
-        return f"{self.native_root}{remainder}"
+        if not self.native_root:
+            return remainder
+        native = (
+            remainder
+            if _matches(remainder, self.native_root)
+            else (f"{self.native_root}{remainder}")
+        )
+        tail = native[len(self.native_root) :]
+        if tail.startswith("/") and tail.split("/", 2)[1] not in self.versions:
+            return f"{self.native_root}/{self.default_version}{tail}"
+        return native
+
+
+@dataclass(frozen=True)
+class Product:
+    """A catalogued S3NS product that is not an API of its own.
+
+    Either another product's API serves it (Cloud Armor is ``compute``) or it has no API at
+    all (the Cloud Code IDE plugins). Recording both keeps ``minis3ns catalog`` honest: a
+    developer looking for "Cloud NAT" finds it, and learns which endpoint to point at.
+    """
+
+    title: str
+    category: str
+    served_by: str | None
+    """Key of the :class:`ServiceDescriptor` that serves it, or ``None`` for no API."""
 
 
 E = Availability.EMULATED
@@ -170,14 +211,53 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
         "accesscontextmanager",
         "Access Context Manager",
         category="Access and resource management",
+        availability=E,
+        unambiguous_native_prefixes=("/v1/accessPolicies",),
+        terraform_endpoint="access_context_manager_custom_endpoint",
+        gcloud_override="accesscontextmanager",
     ),
     _svc(
         "orgpolicy",
-        "Organization Policy",
+        "Organization Policy Service",
         versions=("v2",),
         category="Access and resource management",
+        availability=E,
+        native_patterns=(
+            "/v2/projects/*/policies",
+            "/v2/folders/*/policies",
+            "/v2/organizations/*/policies",
+            "/v2/projects/*/constraints",
+            "/v2/folders/*/constraints",
+            "/v2/organizations/*/constraints",
+            "/v2/organizations/*/customConstraints",
+        ),
+        terraform_endpoint="org_policy_custom_endpoint",
+        gcloud_override="orgpolicy",
     ),
-    _svc("accessapproval", "Access Transparency", category="Access and resource management"),
+    _svc(
+        "accessapproval",
+        "Access Transparency",
+        category="Access and resource management",
+        availability=E,
+        native_patterns=(
+            "/v1/projects/*/approvalRequests",
+            "/v1/folders/*/approvalRequests",
+            "/v1/organizations/*/approvalRequests",
+            "/v1/projects/*/accessApprovalSettings",
+            "/v1/folders/*/accessApprovalSettings",
+            "/v1/organizations/*/accessApprovalSettings",
+        ),
+        terraform_endpoint="access_approval_custom_endpoint",
+        gcloud_override="accessapproval",
+    ),
+    _svc(
+        "discovery",
+        "API Discovery Service",
+        native_root="/discovery",
+        category="Access and resource management",
+        availability=E,
+        unambiguous_native_prefixes=("/discovery/v1",),
+    ),
     # --- Storage and data ---------------------------------------------------------------
     _svc(
         "storage",
@@ -208,7 +288,29 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
         terraform_endpoint="pubsub_custom_endpoint",
         gcloud_override="pubsub",
     ),
-    _svc("bigqueryreservation", "BigQuery Reservation", category="Data analytics"),
+    _svc(
+        "bigqueryreservation",
+        "BigQuery Reservation",
+        category="Data analytics",
+        availability=E,
+        native_patterns=(
+            # Assignments nest under a reservation, so the reservations pattern covers them.
+            "/v1/projects/*/locations/*/reservations",
+            "/v1/projects/*/locations/*/capacityCommitments",
+            "/v1/projects/*/locations/*:searchAllAssignments",
+        ),
+        terraform_endpoint="bigquery_reservation_custom_endpoint",
+        gcloud_override="bigqueryreservation",
+    ),
+    _svc(
+        "biglake",
+        "Lakehouse for Apache Iceberg",
+        category="Data analytics",
+        availability=E,
+        native_patterns=("/v1/projects/*/locations/*/catalogs",),
+        terraform_endpoint="biglake_custom_endpoint",
+        gcloud_override="biglake",
+    ),
     # --- Observability ------------------------------------------------------------------
     _svc(
         "logging",
@@ -254,27 +356,38 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
         terraform_endpoint_has_version=False,
         gcloud_override="container",
     ),
+    # --- Databases ----------------------------------------------------------------------
     _svc(
         "sqladmin",
         "Cloud SQL",
         native_root="/sql",
         versions=("v1beta4",),
         category="Databases",
+        availability=E,
         unambiguous_native_prefixes=("/sql/v1beta4",),
         terraform_endpoint="sql_custom_endpoint",
+        # The provider's Cloud SQL client is handwritten and appends ``sql/v1beta4/`` to this
+        # endpoint itself, unlike the generated clients that expect the version in it.
+        terraform_endpoint_has_version=False,
         gcloud_override="sqladmin",
     ),
+    # --- Development and deployment -----------------------------------------------------
     _svc(
         "artifactregistry",
         "Artifact Registry",
         category="Development and deployment",
+        availability=E,
+        native_patterns=("/v1/projects/*/locations/*/repositories",),
         terraform_endpoint="artifact_registry_custom_endpoint",
         gcloud_override="artifactregistry",
     ),
+    # --- Security -----------------------------------------------------------------------
     _svc(
         "cloudkms",
         "Cloud Key Management Service",
         category="Security",
+        availability=E,
+        native_patterns=("/v1/projects/*/locations/*/keyRings",),
         terraform_endpoint="kms_custom_endpoint",
         gcloud_override="cloudkms",
     ),
@@ -284,14 +397,50 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
         "Cloud DNS",
         native_root="/dns",
         category="Networking",
+        availability=E,
         unambiguous_native_prefixes=("/dns/v1",),
         terraform_endpoint="dns_custom_endpoint",
         gcloud_override="dns",
     ),
-    _svc("networkservices", "Cloud Load Balancing", category="Networking"),
-    _svc("networksecurity", "Cloud NGFW and Cloud Armor", category="Networking"),
-    _svc("vpcaccess", "Virtual Private Cloud", category="Networking"),
-    _svc("servicedirectory", "Service Directory", category="Networking"),
+    _svc(
+        "servicedirectory",
+        "Service Directory",
+        category="Networking",
+        availability=E,
+        native_patterns=("/v1/projects/*/locations/*/namespaces",),
+        # No terraform_endpoint: Service Directory resources exist only in the google-beta
+        # provider, which has no matching argument in the GA one. Generating it anyway made
+        # every configuration fail with "an argument named ... is not expected here".
+        gcloud_override="servicedirectory",
+    ),
+)
+
+PRODUCTS: tuple[Product, ...] = (
+    # Compute Engine is one API and eleven catalogued products. Terraform's
+    # google_compute_security_policy, _region_backend_service and _router all send traffic to
+    # compute/v1, so serving them anywhere else would emulate a path nothing calls.
+    Product("Hyperdisk", "Compute", "compute"),
+    Product("Cloud GPUs", "Compute", "compute"),
+    Product("Shielded VM", "Compute", "compute"),
+    Product("Container-Optimized OS", "Compute", "compute"),
+    Product("Virtual Private Cloud", "Networking", "compute"),
+    Product("Cloud Load Balancing", "Networking", "compute"),
+    Product("Google Cloud Armor", "Networking", "compute"),
+    Product("Cloud Next Generation Firewall", "Networking", "compute"),
+    Product("Cloud NAT", "Networking", "compute"),
+    Product("Cloud Router", "Networking", "compute"),
+    Product("Cloud VPN", "Networking", "compute"),
+    Product("Cloud Interconnect", "Networking", "compute"),
+    Product("Network Service Tiers", "Networking", "compute"),
+    Product("Private Service Connect", "Networking", "compute"),
+    Product("VPC Service Controls", "Networking", "accesscontextmanager"),
+    Product("Cloud Audit Logs", "Observability and monitoring", "logging"),
+    Product("Workforce Identity Federation", "Access and resource management", "sts"),
+    Product("Workload Identity Federation", "Access and resource management", "sts"),
+    # No API surface at all: client-side tooling that talks to the APIs above.
+    Product("Cloud Code", "Development and deployment", None),
+    Product("Cloud Code for IntelliJ", "Development and deployment", None),
+    Product("Cloud Code for VS Code", "Development and deployment", None),
 )
 
 BY_KEY: dict[str, ServiceDescriptor] = {service.key: service for service in CATALOG}
@@ -303,6 +452,11 @@ def get(key: str) -> ServiceDescriptor | None:
 
 def emulated() -> tuple[ServiceDescriptor, ...]:
     return tuple(service for service in CATALOG if service.is_emulated)
+
+
+def products_served_by(key: str) -> tuple[Product, ...]:
+    """Catalogued products that ``key``'s API serves besides its own."""
+    return tuple(product for product in PRODUCTS if product.served_by == key)
 
 
 def by_service_name(name: str, universe: Universe = S3NS) -> ServiceDescriptor | None:

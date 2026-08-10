@@ -6,15 +6,26 @@ from typing import TYPE_CHECKING
 
 from ..router import Router
 from . import (
+    accessapproval,
+    accesscontextmanager,
     apikeys,
+    artifactregistry,
+    biglake,
     bigquery,
+    bigqueryreservation,
+    cloudkms,
     compute,
     container,
+    discovery,
+    dns,
     iam,
     observability,
+    orgpolicy,
     pubsub,
     resourcemanager,
+    servicedirectory,
     serviceusage,
+    sqladmin,
     storage,
     sts,
 )
@@ -34,6 +45,17 @@ BUILDERS = (
     pubsub.build,
     bigquery.build,
     observability.build,
+    cloudkms.build,
+    sqladmin.build,
+    artifactregistry.build,
+    dns.build,
+    servicedirectory.build,
+    orgpolicy.build,
+    accesscontextmanager.build,
+    bigqueryreservation.build,
+    accessapproval.build,
+    biglake.build,
+    discovery.build,
 )
 
 
