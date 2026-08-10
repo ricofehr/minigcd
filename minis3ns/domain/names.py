@@ -21,6 +21,7 @@ _RESOURCE_ID = re.compile(r"^[A-Za-z][\w.~+%-]{2,254}$")
 _BUCKET = re.compile(r"^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$")
 _BIGQUERY_ID = re.compile(r"^\w{1,1024}$")
 _GCE_NAME = re.compile(r"^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$")
+_FEDERATION_ID = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
 
 
 def validate_project_id(project_id: str) -> str:
@@ -59,6 +60,34 @@ def validate_gce_name(kind: str, value: str) -> str:
         raise InvalidArgument(
             f"Invalid {kind} name {value!r}: must be 1-63 characters, start with a lowercase "
             "letter, and contain only lowercase letters, digits and hyphens."
+        )
+    return value
+
+
+FEDERATION_RESERVED_PREFIX = "gcp-"
+"""Reserved by Google on every federation id, so a pool called ``gcp-corp`` is refused."""
+
+
+def validate_federation_id(kind: str, value: str, minimum: int, maximum: int) -> str:
+    """Pool and provider ids, which are stricter than the general resource-name rule.
+
+    Worth its own validator rather than reusing :func:`validate_gce_name`: a four-character
+    workforce pool id is legal as a GCE name and rejected by the real API, and finding that out
+    at ``terraform apply`` against S3NS is exactly what this emulator exists to prevent.
+    """
+    if not isinstance(value, str) or not _FEDERATION_ID.match(value):
+        raise InvalidArgument(
+            f"Invalid {kind} id {value!r}: only lowercase letters, digits and hyphens are "
+            "allowed, and it cannot start or end with a hyphen."
+        )
+    if not minimum <= len(value) <= maximum:
+        raise InvalidArgument(
+            f"Invalid {kind} id {value!r}: must be {minimum}-{maximum} characters, got "
+            f"{len(value)}."
+        )
+    if value.startswith(FEDERATION_RESERVED_PREFIX):
+        raise InvalidArgument(
+            f"Invalid {kind} id {value!r}: the {FEDERATION_RESERVED_PREFIX!r} prefix is reserved."
         )
     return value
 

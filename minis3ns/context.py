@@ -136,6 +136,10 @@ def build_context(settings: Settings | None = None) -> Context:
         link_base=settings.link_base,
     )
 
+    # IAM owns the federation pools, and STS resolves an audience against them, so it is
+    # built first and shared rather than constructed twice.
+    iam = IamService(deps)
+
     return Context(
         settings=settings,
         deps=deps,
@@ -144,8 +148,8 @@ def build_context(settings: Settings | None = None) -> Context:
         sql=sql,
         resourcemanager=ResourceManagerService(deps),
         serviceusage=ServiceUsageService(deps),
-        iam=IamService(deps),
-        sts=StsService(deps),
+        iam=iam,
+        sts=StsService(deps, federation=iam),
         apikeys=ApiKeysService(deps),
         storage=StorageService(deps, objects),
         pubsub=PubSubService(deps, HttpxPushDelivery()),

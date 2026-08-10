@@ -244,12 +244,12 @@ class TestIam:
 
 
 class TestSts:
-    def test_token_exchange(self, client):
+    def test_token_exchange(self, client, workforce_provider):
         body = client.post(
             "/sts/v1/token",
             json={
                 "grantType": "urn:ietf:params:oauth:grant-type:token-exchange",
-                "audience": "locations/global/workforcePools/pool/providers/idp",
+                "audience": workforce_provider,
                 "subjectToken": "external",
             },
         ).json()

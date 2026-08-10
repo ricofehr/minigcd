@@ -88,6 +88,22 @@ class TestCli:
         assert cli.main(["tf-provider", "--project", "s3ns:my-project"]) == 0
         assert 'project         = "s3ns:my-project"' in capsys.readouterr().out
 
+    def test_tf_provider_emits_every_alias_for_one_endpoint(self, capsys):
+        """One API can back several provider arguments, and the obvious one is not enough.
+
+        ``google_iam_workforce_pool`` reads ``iam_workforce_pool_custom_endpoint`` and
+        ``google_iam_workload_identity_pool`` reads ``iam_beta_custom_endpoint``; neither
+        responds to ``iam_custom_endpoint``, so omitting them sends both to the real host.
+        """
+        assert cli.main(["tf-provider"]) == 0
+        output = capsys.readouterr().out
+        for argument in (
+            "iam_custom_endpoint",
+            "iam_workforce_pool_custom_endpoint",
+            "iam_beta_custom_endpoint",
+        ):
+            assert f'{argument:<34} = "http://localhost:4599/iam/v1/"' in output
+
     def test_gcloud_config(self, capsys):
         assert cli.main(["gcloud-config", "--port", "5000"]) == 0
         assert "localhost:5000" in capsys.readouterr().out

@@ -35,6 +35,37 @@ def lenient_client() -> TestClient:
 
 
 @pytest.fixture
+def workforce_provider(client: TestClient) -> str:
+    """A workforce pool and provider, returning the provider's resource name.
+
+    STS resolves an audience that names a pool, so anything exchanging a realistic audience
+    needs one to exist first.
+    """
+    base = "/iam/v1/locations/global/workforcePools"
+    assert (
+        client.post(
+            f"{base}?workforcePoolId=docs-pool",
+            json={"parent": "organizations/123456789"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"{base}/docs-pool/providers?workforcePoolProviderId=docs-idp",
+            json={
+                "attributeMapping": {
+                    "google.subject": "assertion.sub",
+                    "google.posix_username": "assertion.sub.split('@')[0]",
+                },
+                "oidc": {"issuerUri": "https://idp.example.fr", "clientId": "minis3ns"},
+            },
+        ).status_code
+        == 200
+    )
+    return "locations/global/workforcePools/docs-pool/providers/docs-idp"
+
+
+@pytest.fixture
 def bucket(client: TestClient) -> str:
     name = "test-bucket"
     response = client.post(

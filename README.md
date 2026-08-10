@@ -76,6 +76,7 @@ The guardrails cover the S3NS restrictions that bite in practice:
 | `artifact-format` | Artifact Registry formats other than Docker, Apt and Yum |
 | `artifact-mode` | remote and virtual repositories; standard only |
 | `artifact-cleanup` | Artifact Registry cleanup policies |
+| `federation-posix-username` | a workforce pool provider that does not map `google.posix_username` — optional on Google Cloud, required here or SSH breaks |
 | `dns-visibility` | public DNS zones; private only |
 | `vpc-sc-access-level` | standalone and custom access levels |
 | `vpc-sc-bridge` | service perimeter bridges — use ingress/egress rules |
@@ -130,8 +131,8 @@ curl -X POST $B/zones/u-france-east1-a/instances \
 | Product | Endpoint | Notes |
 |---|---|---|
 | Resource Manager v3 | `cloudresourcemanager` | projects, folders, IAM policy, `s3ns:` prefix enforced |
-| IAM v1 + SA Credentials | `iam`, `iamcredentials` | service accounts, keys, custom roles, token minting |
-| Security Token Service | `sts` | workforce / workload federation exchange |
+| IAM v1 + SA Credentials | `iam`, `iamcredentials` | service accounts, keys, custom roles, **workforce and workload identity federation pools and providers**, token minting |
+| Security Token Service | `sts` | workforce / workload federation exchange, with the audience resolved against a real pool |
 | Service Usage v1 | `serviceusage` | enable/disable APIs — and the gate other calls check |
 | API Keys v2 | `apikeys` | key CRUD and `keyString` |
 | Access Context Manager v1 | `accesscontextmanager` | VPC-SC: access policies, access levels, service perimeters |

@@ -47,11 +47,17 @@ def terraform_provider(
         "",
     ]
     for service in catalog.emulated():
-        if not service.terraform_endpoint:
+        arguments = [
+            argument
+            for argument in (service.terraform_endpoint, *service.terraform_endpoint_aliases)
+            if argument
+        ]
+        if not arguments:
             continue
         version = f"{service.default_version}/" if service.terraform_endpoint_has_version else ""
         endpoint = f"{root}{service.synthetic_root}/{version}"
-        lines.append(f'  {service.terraform_endpoint:<34} = "{endpoint}"')
+        for argument in arguments:
+            lines.append(f'  {argument:<34} = "{endpoint}"')
     lines.append("}")
     return "\n".join(lines) + "\n"
 

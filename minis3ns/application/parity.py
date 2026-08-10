@@ -46,6 +46,10 @@ NETWORK_TIER = "PREMIUM"
 
 DEDICATED_INTERCONNECT = "DEDICATED"
 
+WORKFORCE_POSIX_ATTRIBUTE = "google.posix_username"
+"""Optional on Google Cloud, required by S3NS on every workforce provider, or SSH breaks.
+https://documentation.s3ns.fr/docs/get-started-tpc/set-up-identity-provider"""
+
 VPC_SC_SUPPORTED_SERVICE_KEYS = frozenset(
     {
         "artifactregistry",
@@ -272,6 +276,24 @@ class ParityRules:
             "release-channel",
             f"GKE release channel {channel!r} is not available in Cloud de Confiance. Only "
             f"{' and '.join(sorted(GKE_RELEASE_CHANNELS))} are offered.",
+        )
+
+    # --- Identity federation ------------------------------------------------------------
+
+    def check_workforce_attribute_mapping(self, mapping: dict) -> None:
+        """Cloud de Confiance requires ``google.posix_username`` on a workforce provider.
+
+        Valid on Google Cloud, broken here: without it a federated user cannot SSH to a VM,
+        and the failure surfaces long after the pool was configured.
+        """
+        if WORKFORCE_POSIX_ATTRIBUTE in mapping:
+            return
+        self._violation(
+            "federation-posix-username",
+            f"A workforce pool provider must map {WORKFORCE_POSIX_ATTRIBUTE!r} in Cloud de "
+            "Confiance; the mapping is optional on Google Cloud but required here for SSH to "
+            "work. Add it to 'attributeMapping', for example "
+            f"{WORKFORCE_POSIX_ATTRIBUTE!r}: \"assertion.subject.split('@')[0]\".",
         )
 
     # --- Cloud KMS ----------------------------------------------------------------------
