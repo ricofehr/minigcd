@@ -133,3 +133,152 @@ class TestBigQueryClient:
             ).result()
         )
         assert [row["name"] for row in rows] == ["alpha", "beta"]
+
+
+class TestComputeClient:
+    """google-cloud-compute waits on real Operation objects, so the LRO shape is exercised."""
+
+    @pytest.fixture
+    def compute_clients(self, endpoint, credentials):
+        from google.api_core.client_options import ClientOptions
+        from google.cloud import compute_v1
+
+        options = ClientOptions(api_endpoint=endpoint, universe_domain=S3NS.api_domain)
+        common = {"credentials": credentials, "client_options": options}
+        return {
+            "networks": compute_v1.NetworksClient(**common),
+            "subnetworks": compute_v1.SubnetworksClient(**common),
+            "instances": compute_v1.InstancesClient(**common),
+            "disks": compute_v1.DisksClient(**common),
+            "machine_types": compute_v1.MachineTypesClient(**common),
+        }
+
+    def test_machine_type_catalogue_is_the_s3ns_one(self, compute_clients):
+        names = {
+            machine.name
+            for machine in compute_clients["machine_types"].list(
+                project=PROJECT, zone=f"{S3NS.region}-a"
+            )
+        }
+        assert "c3-standard-4" in names
+        assert not any(name.startswith("e2-") for name in names)
+
+    def test_network_subnetwork_and_instance_round_trip(self, compute_clients):
+        from google.cloud import compute_v1
+
+        zone = f"{S3NS.region}-a"
+        compute_clients["networks"].insert(
+            project=PROJECT,
+            network_resource=compute_v1.Network(name="conf-vpc", auto_create_subnetworks=False),
+        )
+        compute_clients["subnetworks"].insert(
+            project=PROJECT,
+            region=S3NS.region,
+            subnetwork_resource=compute_v1.Subnetwork(
+                name="conf-subnet", network="conf-vpc", ip_cidr_range="10.20.0.0/24"
+            ),
+        )
+
+        instance = compute_v1.Instance(
+            name="conf-vm",
+            machine_type=f"zones/{zone}/machineTypes/c3-standard-4",
+            disks=[
+                compute_v1.AttachedDisk(
+                    boot=True,
+                    auto_delete=True,
+                    initialize_params=compute_v1.AttachedDiskInitializeParams(disk_size_gb=50),
+                )
+            ],
+            network_interfaces=[
+                compute_v1.NetworkInterface(network="conf-vpc", subnetwork="conf-subnet")
+            ],
+        )
+        compute_clients["instances"].insert(project=PROJECT, zone=zone, instance_resource=instance)
+
+        fetched = compute_clients["instances"].get(project=PROJECT, zone=zone, instance="conf-vm")
+        assert fetched.status == "RUNNING"
+        assert fetched.network_interfaces[0].network_i_p.startswith("10.20.0.")
+
+        boot_disk = compute_clients["disks"].get(project=PROJECT, zone=zone, disk="conf-vm")
+        assert boot_disk.size_gb == 50
+
+        compute_clients["instances"].delete(project=PROJECT, zone=zone, instance="conf-vm")
+        with pytest.raises(Exception):
+            compute_clients["instances"].get(project=PROJECT, zone=zone, instance="conf-vm")
+
+    def test_unavailable_machine_type_surfaces_the_parity_error(self, compute_clients):
+        from google.api_core import exceptions
+        from google.cloud import compute_v1
+
+        compute_clients["networks"].insert(
+            project=PROJECT, network_resource=compute_v1.Network(name="conf-vpc2")
+        )
+        with pytest.raises(exceptions.GoogleAPICallError) as raised:
+            compute_clients["instances"].insert(
+                project=PROJECT,
+                zone=f"{S3NS.region}-a",
+                instance_resource=compute_v1.Instance(
+                    name="conf-bad",
+                    machine_type="e2-medium",
+                    network_interfaces=[compute_v1.NetworkInterface(network="conf-vpc2")],
+                ),
+            )
+        assert "Cloud de Confiance" in str(raised.value)
+
+
+class TestContainerClient:
+    @pytest.fixture
+    def cluster_manager(self, endpoint, credentials):
+        from google.api_core.client_options import ClientOptions
+        from google.cloud import container_v1
+
+        # The GKE client defaults to gRPC; the emulator serves container v1 over REST on the
+        # shared HTTP port, so the REST transport is the one to exercise.
+        return container_v1.ClusterManagerClient(
+            credentials=credentials,
+            transport="rest",
+            client_options=ClientOptions(api_endpoint=endpoint, universe_domain=S3NS.api_domain),
+        )
+
+    def test_autopilot_cluster_round_trip(self, cluster_manager, endpoint, credentials):
+        from google.api_core.client_options import ClientOptions
+        from google.cloud import compute_v1, container_v1
+
+        # The cluster's VPC has to exist: GKE enforces the "no default network" rule too.
+        compute_v1.NetworksClient(
+            credentials=credentials,
+            client_options=ClientOptions(api_endpoint=endpoint, universe_domain=S3NS.api_domain),
+        ).insert(project=PROJECT, network_resource=compute_v1.Network(name="conf-gke-vpc"))
+
+        parent = f"projects/{PROJECT}/locations/{S3NS.region}"
+        cluster_manager.create_cluster(
+            parent=parent,
+            cluster=container_v1.Cluster(
+                name="conf-cluster",
+                network="conf-gke-vpc",
+                autopilot=container_v1.Autopilot(enabled=True),
+                release_channel=container_v1.ReleaseChannel(
+                    channel=container_v1.ReleaseChannel.Channel.REGULAR
+                ),
+            ),
+        )
+
+        cluster = cluster_manager.get_cluster(name=f"{parent}/clusters/conf-cluster")
+        assert cluster.status == container_v1.Cluster.Status.RUNNING
+        assert cluster.autopilot.enabled is True
+        assert cluster.workload_identity_config.workload_pool.endswith("s3ns.svc.id.goog")
+
+        cluster_manager.delete_cluster(name=f"{parent}/clusters/conf-cluster")
+
+    def test_standard_cluster_is_refused_by_the_parity_rules(self, cluster_manager):
+        from google.api_core import exceptions
+        from google.cloud import container_v1
+
+        with pytest.raises(exceptions.GoogleAPICallError) as raised:
+            cluster_manager.create_cluster(
+                parent=f"projects/{PROJECT}/locations/{S3NS.region}",
+                cluster=container_v1.Cluster(
+                    name="conf-standard", network="conf-gke-vpc", initial_node_count=3
+                ),
+            )
+        assert "Autopilot" in str(raised.value)

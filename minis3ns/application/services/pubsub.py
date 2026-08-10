@@ -30,8 +30,11 @@ class PubSubService(IamPolicyMixin):
         topic = {
             "name": name,
             "labels": payload.get("labels", {}),
-            "messageRetentionDuration": payload.get("messageRetentionDuration", "604800s"),
         }
+        # Only echoed when the caller set it. Real Pub/Sub leaves it unset on a topic, and
+        # returning a default made every `terraform plan` propose removing it.
+        if payload.get("messageRetentionDuration"):
+            topic["messageRetentionDuration"] = payload["messageRetentionDuration"]
         if "schemaSettings" in payload:
             topic["schemaSettings"] = payload["schemaSettings"]
         self.deps.store.put(TOPICS, name, topic)

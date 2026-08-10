@@ -65,7 +65,8 @@ class TestCli:
         assert cli.main(["catalog"]) == 0
         output = capsys.readouterr().out
         assert "ok  Cloud Storage" in output
-        assert "--  Compute Engine" in output
+        assert "ok  Compute Engine" in output
+        assert "--  Cloud SQL" in output
         assert "products emulated" in output
 
     def test_catalog_json_is_machine_readable(self, capsys):

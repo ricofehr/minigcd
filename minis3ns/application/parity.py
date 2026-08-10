@@ -13,7 +13,7 @@ import logging
 from dataclasses import dataclass
 from enum import Enum
 
-from ..domain import catalog
+from ..domain import catalog, machines
 from ..domain.errors import S3nsUnsupported
 from ..domain.universe import S3NS, Universe, has_project_prefix
 
@@ -22,6 +22,9 @@ logger = logging.getLogger("minis3ns.parity")
 MULTI_REGION_LOCATIONS = frozenset(
     {"us", "eu", "asia", "global", "nam4", "eur4", "asia1", "nam-eur-asia1"}
 )
+
+GKE_RELEASE_CHANNELS = frozenset({"STABLE", "REGULAR"})
+"""Cloud de Confiance offers neither the Rapid channel nor an unspecified one."""
 
 
 class ParityMode(Enum):
@@ -96,6 +99,132 @@ class ParityRules:
             f"'gcloud services enable {service_name}' first.",
         )
 
+    # --- Compute Engine and GKE ---------------------------------------------------------
+    # S3NS documents these on the per-product difference pages. They are the rules most
+    # likely to fire, because Terraform copied from a Google Cloud tutorial almost never
+    # names a machine type or disk type that Cloud de Confiance actually offers.
+
+    def check_machine_type(self, name: str) -> None:
+        if machines.machine_type(name) is not None:
+            return
+        if machines.is_arm(name):
+            self._violation(
+                "architecture",
+                f"Machine type {name!r} is Arm-based. Compute Engine in Cloud de Confiance is "
+                "not compatible with Arm; use a C3 or M3 machine type.",
+            )
+            return
+        self._violation(
+            "machine-type",
+            f"Machine type {name!r} is not available in Cloud de Confiance. Available series: "
+            f"{', '.join(series.upper() for series in machines.AVAILABLE_SERIES)}. If you need "
+            "small machine types such as N2, S3NS recommends C3.",
+        )
+
+    def check_disk_type(self, name: str) -> None:
+        if machines.disk_type(_short_name(name)) is not None:
+            return
+        self._violation(
+            "disk-type",
+            f"Disk type {_short_name(name)!r} is not available in Cloud de Confiance. "
+            f"{machines.HYPERDISK_BALANCED.name!r} is the only block storage type; if you use "
+            "balanced persistent disk on Google Cloud, migrate to Hyperdisk.",
+        )
+
+    def check_accelerator(self, accelerator: str, machine_type_name: str) -> None:
+        """GPUs exist only as the eight H100s welded to the single Edge A3 machine type."""
+        short = _short_name(accelerator)
+        if machines.accelerator_type(short) is None:
+            self._violation(
+                "accelerator",
+                f"Accelerator {short!r} is not available in Cloud de Confiance. Only "
+                f"{machines.H100.name!r} is offered, and TPUs are not available.",
+            )
+            return
+        machine = machines.machine_type(machine_type_name)
+        if machine is None or not machine.supports_accelerators:
+            self._violation(
+                "accelerator",
+                f"{machines.H100.description} is only available with the Edge A3 machine type "
+                f"({machines.EDGE_A3.name!r}), not with {machine_type_name!r}.",
+            )
+
+    def check_image_architecture(self, architecture: str | None) -> None:
+        if not architecture or str(architecture).upper() != machines.ARCHITECTURE_ARM:
+            return
+        self._violation(
+            "architecture",
+            "Arm image families are not available in Cloud de Confiance; Compute Engine is "
+            "not compatible with Arm-based images.",
+        )
+
+    def check_scheduling(self, scheduling: dict) -> None:
+        """ "No cost-saving features are available in Cloud de Confiance." """
+        model = str(scheduling.get("provisioningModel") or "").upper()
+        if model == "SPOT" or scheduling.get("preemptible"):
+            self._violation(
+                "cost-optimization",
+                "Spot and preemptible VMs are not available in Cloud de Confiance; no "
+                "cost-saving provisioning models are offered. Use STANDARD provisioning.",
+            )
+
+    def check_confidential(self, config: dict) -> None:
+        if config.get("enableConfidentialCompute"):
+            self._violation(
+                "confidential",
+                "Confidential VM instances are not available in Cloud de Confiance. Shielded "
+                "VM is available and is the supported hardening option.",
+            )
+
+    def check_network_exists(self, exists: bool, network: str) -> None:
+        """Cloud de Confiance creates no default network, unlike a fresh Google Cloud project."""
+        if exists:
+            return
+        if _short_name(network) == "default":
+            self._violation(
+                "default-network",
+                "No default network is created in Cloud de Confiance. Create a VPC network "
+                "explicitly before referring to it.",
+            )
+            return
+        self._violation(
+            "default-network",
+            f"Network {_short_name(network)!r} does not exist. Cloud de Confiance creates no "
+            "default network, so every VPC has to be created explicitly.",
+        )
+
+    def check_cluster_mode(self, autopilot_enabled: bool) -> None:
+        if autopilot_enabled:
+            return
+        self._violation(
+            "cluster-mode",
+            "Only Autopilot clusters are available in Cloud de Confiance; GKE Standard "
+            "clusters are not. Set autopilot.enabled to true.",
+        )
+
+    def check_vpc_native(self, vpc_native: bool) -> None:
+        """Route-based clusters are a separate restriction from the Autopilot one.
+
+        Reusing the cluster-mode rule told users to set ``autopilot.enabled`` when it was
+        already true, which is worse than no message at all.
+        """
+        if vpc_native:
+            return
+        self._violation(
+            "vpc-native",
+            "Only VPC-native clusters are available in Cloud de Confiance; route-based "
+            "clusters are not. Remove 'useIpAliases: false' from ipAllocationPolicy.",
+        )
+
+    def check_release_channel(self, channel: str | None) -> None:
+        if not channel or str(channel).upper() in GKE_RELEASE_CHANNELS:
+            return
+        self._violation(
+            "release-channel",
+            f"GKE release channel {channel!r} is not available in Cloud de Confiance. Only "
+            f"{' and '.join(sorted(GKE_RELEASE_CHANNELS))} are offered.",
+        )
+
     def _violation(self, rule: str, message: str) -> None:
         if self.mode is ParityMode.OFF:
             return
@@ -103,3 +232,12 @@ class ParityRules:
             logger.warning("parity[%s]: %s", rule, message)
             return
         raise S3nsUnsupported(message, rule=rule)
+
+
+def _short_name(value: str) -> str:
+    """Accept either a bare name or a full resource URL; callers pass both.
+
+    Compute Engine references resources as ``projects/p/zones/z/diskTypes/hyperdisk-balanced``
+    just as often as ``hyperdisk-balanced``, and the rules care only about the last segment.
+    """
+    return value.rstrip("/").rsplit("/", 1)[-1]

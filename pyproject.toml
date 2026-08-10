@@ -42,6 +42,8 @@ conformance = [
     "google-cloud-pubsub>=2.21",
     "google-cloud-bigquery>=3.20",
     "google-cloud-logging>=3.10",
+    "google-cloud-compute>=1.19",
+    "google-cloud-container>=2.47",
 ]
 
 [project.urls]

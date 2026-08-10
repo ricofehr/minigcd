@@ -21,8 +21,10 @@ would see:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import Enum
+from functools import lru_cache
 
 from .universe import S3NS, Universe
 
@@ -56,9 +58,27 @@ class ServiceDescriptor:
     unambiguous_native_prefixes: tuple[str, ...] = ()
     """Native prefixes distinctive enough to route on without a Host header."""
 
+    native_patterns: tuple[str, ...] = ()
+    """Segment patterns for natives that a prefix cannot separate.
+
+    GKE lives at ``/v1/projects/*/locations/*``: the bare ``/v1/projects`` root is shared
+    with Pub/Sub, IAM and Service Usage, so only the ``locations`` segment tells them apart.
+    The stock ``google-cloud-container`` client sends exactly this path.
+
+    ``*`` matches one path segment, never across ``/`` — a glob that crossed separators also
+    swallowed ``/v1/projects/p/secrets/s/locations/x``, which belongs to another API.
+    """
+
     availability: Availability = Availability.PLANNED
     terraform_endpoint: str | None = None
     """Name of the ``*_custom_endpoint`` provider argument, when the provider has one."""
+
+    terraform_endpoint_has_version: bool = True
+    """Whether the provider expects the version in that endpoint.
+
+    Most services want ``.../storage/v1/``. The container provider appends ``v1/`` itself, so
+    including it there yields a doubled ``/v1/v1/`` path.
+    """
 
     gcloud_override: str | None = None
     """Name used in ``gcloud config set api_endpoint_overrides/<name>``."""
@@ -215,6 +235,7 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
         "Compute Engine",
         native_root="/compute",
         category="Compute",
+        availability=E,
         unambiguous_native_prefixes=("/compute/v1",),
         terraform_endpoint="compute_custom_endpoint",
         gcloud_override="compute",
@@ -223,7 +244,14 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
         "container",
         "Google Kubernetes Engine",
         category="Compute",
+        availability=E,
+        native_patterns=(
+            "/v1/projects/*/locations/*/clusters",
+            "/v1/projects/*/locations/*/operations",
+            "/v1/projects/*/locations/*/serverConfig",
+        ),
         terraform_endpoint="container_custom_endpoint",
+        terraform_endpoint_has_version=False,
         gcloud_override="container",
     ),
     _svc(
@@ -320,4 +348,17 @@ def resolve_path(path: str) -> tuple[ServiceDescriptor, str] | None:
         for prefix in service.unambiguous_native_prefixes:
             if _matches(path, prefix):
                 return service, path
+    for service in CATALOG:
+        for pattern in service.native_patterns:
+            if _compile_pattern(pattern).match(path):
+                return service, path
     return None
+
+
+@lru_cache(maxsize=None)
+def _compile_pattern(pattern: str) -> re.Pattern[str]:
+    """``/v1/projects/*/locations/*`` -> a regex whose ``*`` stops at a path separator."""
+    body = "".join(
+        "[^/]+" if part == "*" else re.escape(part) for part in re.split(r"(\*)", pattern)
+    )
+    return re.compile(f"^{body}(/.*)?$")

@@ -8,6 +8,8 @@ from ..router import Router
 from . import (
     apikeys,
     bigquery,
+    compute,
+    container,
     iam,
     observability,
     pubsub,
@@ -26,6 +28,8 @@ BUILDERS = (
     sts.build,
     serviceusage.build,
     apikeys.build,
+    compute.build,
+    container.build,
     storage.build,
     pubsub.build,
     bigquery.build,

@@ -10,6 +10,8 @@ from .application.services.apikeys import ApiKeysService
 from .application.services.base import ServiceDeps
 from .application.services.bigquery import BigQueryService
 from .application.services.bigquery import schema_name as bigquery_schema_name
+from .application.services.compute import ComputeService
+from .application.services.container import ContainerService
 from .application.services.iam import IamService
 from .application.services.observability import LoggingService, MonitoringService
 from .application.services.pubsub import PubSubService
@@ -44,6 +46,8 @@ class Context:
     bigquery: BigQueryService
     logging: LoggingService
     monitoring: MonitoringService
+    compute: ComputeService
+    container: ContainerService
 
     objects: ObjectStore
     sql: SqlEngine
@@ -126,4 +130,6 @@ def build_context(settings: Settings | None = None) -> Context:
         bigquery=BigQueryService(deps, sql),
         logging=LoggingService(deps),
         monitoring=MonitoringService(deps),
+        compute=ComputeService(deps),
+        container=ContainerService(deps),
     )

@@ -265,7 +265,7 @@ class TestServiceUsage:
         ).json()
         names = {service["config"]["name"] for service in body["services"]}
         assert "storage.s3nsapis.fr" not in names
-        assert "compute.s3nsapis.fr" in names
+        assert "cloudkms.s3nsapis.fr" in names
 
 
 class TestApiKeys:
