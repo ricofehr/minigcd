@@ -1,0 +1,151 @@
+# Compute Engine
+
+> **Endpoint** `compute.s3nsapis.fr` · **Version** `v1` · **Local root** `/compute/v1/`
+> **Terraform** `compute_custom_endpoint` · **gcloud** `api_endpoint_overrides/compute`
+> **Also covers** Hyperdisk · Cloud GPUs · Shielded VM · Container-Optimized OS · Virtual Private Cloud ·
+> Cloud Load Balancing · Google Cloud Armor · Cloud Next Generation Firewall · Cloud NAT ·
+> Cloud Router · Cloud VPN · Cloud Interconnect · Network Service Tiers · Private Service Connect
+
+## What it is
+
+Compute Engine is the largest API in the catalog by far, and fourteen catalogued Cloud de
+Confiance products are resources inside it rather than services of their own. Hyperdisk is a
+disk type, Cloud Armor is `securityPolicies`, Cloud NAT is a block inside a `routers` resource,
+and the whole of VPC networking — networks, subnetworks, firewalls, routes, load balancers — is
+`compute/v1`. If you are looking for one of those products, this is its page.
+
+## On Cloud de Confiance
+
+The Compute restrictions are the ones most likely to fire, because a configuration copied from
+a Google Cloud tutorial almost never names hardware that exists here.
+
+**Hardware**
+
+- **Machine types: C3, M3, and one Edge A3** (`machine-type`). No E2, N2, N4 — if you want
+  something small, S3NS recommends C3. Arm machine types do not exist at all (`architecture`).
+- **Disks: Hyperdisk Balanced only** (`disk-type`). No `pd-standard`, `pd-balanced` or
+  `pd-ssd` — every `pd-*` type is refused.
+- **GPUs: NVIDIA H100 only, and only on `a3-edgegpu-8g-nolssd`** (`accelerator`). No TPUs.
+- **No Spot or preemptible VMs** (`cost-optimization`) — "no cost-saving features are
+  available".
+- **No Confidential VMs** (`confidential`). Shielded VM is available and is the supported
+  hardening option.
+
+**Networking**
+
+- **No default network is created.** A fresh project on Google Cloud gets one; here every VPC
+  must be created explicitly, and referring to a network that does not exist is refused
+  (`default-network`).
+- **Regional load balancers only** (`load-balancer-scope`). Global backend services, URL maps,
+  target proxies and forwarding rules do not exist. This is the restriction that breaks most
+  copied load-balancing configurations.
+- **Premium network tier only** (`network-tier`). There is no Standard Tier.
+- **No backend buckets and no Cloud CDN** (`backend-type`); no serverless NEGs.
+- **No Google-managed certificates and no Certificate Manager** (`certificate-manager`) —
+  upload a self-managed certificate.
+- **Cloud Armor Standard only** (`armor-tier`): no Adaptive Protection, bot management,
+  threat intelligence, address groups or reCAPTCHA, and only regional external Application
+  Load Balancer policies — no edge or network-edge policies.
+- **Cloud NGFW Essentials and Standard only** (`ngfw-tier`): no TLS inspection, intrusion
+  prevention, URL filtering, firewall endpoints or security profile groups.
+- **Dedicated Interconnect only** (`interconnect-type`) — no Partner or Cross-Cloud
+  Interconnect.
+- Global resources still exist as a concept, but a "global" resource is scoped to
+  `u-france-east1`.
+
+Sources: <https://documentation.s3ns.fr/compute/docs/tpc-differences>,
+<https://documentation.s3ns.fr/load-balancing/docs/tpc-differences>,
+<https://documentation.s3ns.fr/armor/docs/tpc-differences>,
+<https://documentation.s3ns.fr/firewall/docs/tpc-differences>
+
+## In minis3ns
+
+Implemented: instances (with `start`/`stop`/`reset`, `setMachineType`, `setMetadata`,
+`setLabels`, `attachDisk`/`detachDisk`, `aggregatedList`), disks with resize and snapshots,
+images including `getFromFamily`, the machine/disk/accelerator type catalogues, networks,
+subnetworks, firewalls, routes, addresses, instance templates, managed instance groups, and
+zonal, regional and global operations.
+
+Networking additions: regional `healthChecks`, `backendServices`, `urlMaps`, target HTTP/HTTPS/
+TCP proxies, `forwardingRules`, `sslCertificates`, `targetPools` and `securityPolicies` with
+their rules; global `networkFirewallPolicies` with rules and associations; `routers` carrying
+Cloud NAT, `vpnGateways`, `externalVpnGateways`, `vpnTunnels`, `interconnects` and
+`interconnectAttachments`.
+
+**Control plane only — nothing boots.** A VM moves through the real status values
+(`RUNNING` → `TERMINATED` → `RUNNING`), gets an address allocated from its subnet, an ephemeral
+external IP when an access config asks for one, and a boot disk materialised as a genuine
+`disks` resource so `disks.list` agrees with the instance. But there is no hypervisor, no
+startup script runs, and no packet ever moves: a VPN tunnel reports `ESTABLISHED` and a NAT
+reports allocated addresses without carrying traffic.
+
+The **global** load balancer routes are registered and *refuse* with `load-balancer-scope`,
+rather than returning 404 — a copied configuration reaches for them first, and an error naming
+the restriction is worth more than a missing route.
+
+Private material is never echoed back: an SSL certificate's `privateKey` and a VPN tunnel's
+`sharedSecret` are accepted and dropped, as the real APIs do.
+
+## Terraform
+
+```hcl
+resource "google_compute_network" "vpc" {
+  name                    = "docs-vpc"
+  auto_create_subnetworks = false
+}
+
+resource "google_compute_subnetwork" "subnet" {
+  name          = "docs-subnet"
+  network       = google_compute_network.vpc.name
+  ip_cidr_range = "10.40.0.0/24"
+  region        = "u-france-east1"
+}
+
+resource "google_compute_instance" "vm" {
+  name         = "docs-vm"
+  machine_type = "c3-standard-4"
+  zone         = "u-france-east1-a"
+
+  boot_disk {
+    initialize_params {
+      size = 50
+      type = "hyperdisk-balanced"
+    }
+  }
+
+  network_interface {
+    network    = google_compute_network.vpc.name
+    subnetwork = google_compute_subnetwork.subnet.name
+  }
+
+  shielded_instance_config {
+    enable_secure_boot          = true
+    enable_integrity_monitoring = true
+  }
+}
+
+resource "google_compute_router" "router" {
+  name    = "docs-router"
+  region  = "u-france-east1"
+  network = google_compute_network.vpc.name
+
+  bgp {
+    asn = 64514
+  }
+}
+
+resource "google_compute_router_nat" "nat" {
+  name                               = "docs-nat"
+  router                             = google_compute_router.router.name
+  region                             = "u-france-east1"
+  nat_ip_allocate_option             = "AUTO_ONLY"
+  source_subnetwork_ip_ranges_to_nat = "ALL_SUBNETWORKS_ALL_IP_RANGES"
+}
+```
+
+Change `machine_type` to `e2-medium` or `type` to `pd-balanced` and the apply fails locally
+with `machine-type` / `disk-type` — the whole point of validating here first.
+
+For a regional load balancer with Cloud Armor in front, see the fixture in
+[`tests/tofu/main.tf`](../../tests/tofu/main.tf), which is applied in CI and asserted
+drift-free.

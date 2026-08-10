@@ -107,28 +107,31 @@ class ServiceDescriptor:
     def to_native(self, path: str) -> str:
         """Rewrite a synthetic path into the native one, e.g. ``/pubsub/v1/x`` -> ``/v1/x``.
 
-        Two normalisations, both forced by the Terraform provider bundling clients that
-        disagree about what a ``*_custom_endpoint`` contains. Cloud SQL has one of each:
+        Three normalisations, all forced by the same thing: the Terraform provider bundles
+        handwritten and generated clients that disagree about what a ``*_custom_endpoint``
+        contains, and both shapes arrive at the same synthetic root. Cloud SQL has one of each.
 
-        *Idempotent in the native root* — the handwritten client appends ``sql/v1beta4/``
-        itself, which without this produced ``/sql/v1beta4/sql/v1beta4/projects/...``.
+        *Idempotent in the native root* — the handwritten Cloud SQL client appends
+        ``sql/v1beta4/`` itself, which without this produced
+        ``/sql/v1beta4/sql/v1beta4/projects/...``.
 
-        *The version is inserted when the client omitted it* — the generated client then
-        appends only ``projects/...``, giving ``/sql/projects/...``. Rather than register
-        every route twice, the missing version is filled in here.
+        *A repeated version is collapsed* — the Cloud Monitoring client appends ``v3/`` to an
+        endpoint that already ends in it, giving ``/v3/v3/projects/...``.
+
+        *A missing version is inserted* — the generated Cloud SQL client appends only
+        ``projects/...``, giving ``/sql/projects/...``. Rather than register every route
+        twice, the version is filled in here.
         """
-        remainder = path[len(self.synthetic_root) :]
-        if not self.native_root:
-            return remainder
-        native = (
-            remainder
-            if _matches(remainder, self.native_root)
-            else (f"{self.native_root}{remainder}")
-        )
-        tail = native[len(self.native_root) :]
+        tail = path[len(self.synthetic_root) :]
+        if self.native_root and _matches(tail, self.native_root):
+            tail = tail[len(self.native_root) :]
+        for version in self.versions:
+            if tail.startswith(f"/{version}/{version}/"):
+                tail = tail[len(version) + 1 :]
+                break
         if tail.startswith("/") and tail.split("/", 2)[1] not in self.versions:
-            return f"{self.native_root}/{self.default_version}{tail}"
-        return native
+            tail = f"/{self.default_version}{tail}"
+        return f"{self.native_root}{tail}"
 
 
 @dataclass(frozen=True)

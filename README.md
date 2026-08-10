@@ -156,6 +156,10 @@ curl -X POST $B/zones/u-france-east1-a/instances \
 **Every product in the Cloud de Confiance catalog is emulated.** `minis3ns catalog` reports
 no `planned` rows.
 
+📖 **[`documentation/`](documentation/README.md) has a page per service** — what it is, what
+Cloud de Confiance changes about it, what minis3ns actually implements and where it stops, and
+a Terraform example verified against a live emulator.
+
 Several catalogued products share one endpoint, because that is how Google's APIs are
 organised — Cloud Armor and Cloud NAT are Compute Engine resources, not services of their own,
 and Terraform's `google_compute_security_policy` and `google_compute_router_nat` send traffic
@@ -361,16 +365,29 @@ provider process outright.
 
 ### Known Terraform limitations
 
-Two resources cannot be driven against **any** endpoint override, for reasons in the provider
-rather than the emulator. Both APIs are fully emulated; use `gcloud`, a client library or
-`curl` for them.
+A handful of resources cannot be driven against **any** endpoint override, for reasons in the
+provider rather than the emulator. Every one of those APIs is fully emulated; use `gcloud`, a
+client library or `curl` for them, and see the service page in
+[`documentation/`](documentation/README.md) for a worked example.
 
+- **`google_service_account`, `google_project_iam_custom_role`.** These are handwritten
+  resources on the provider's shared IAM client, which rebuilds its base path from the universe
+  domain and discards `iam_custom_endpoint`. Requests go to the **real** `iam.s3nsapis.fr` —
+  which resolves publicly — so they leave your machine rather than failing. Nothing sensitive
+  goes with them (the generated provider sets `access_token = "minis3ns-local"`), but **an
+  endpoint override does not contain all of your traffic.** IAM *bindings* on other services
+  are generated resources and work normally.
 - **`google_dns_record_set`.** The provider builds its DNS client with
   `strings.ReplaceAll(RemoveBasePathVersion(base), "/dns/", "")`
   ([`google/services/dns/client.go`](https://github.com/hashicorp/terraform-provider-google/blob/main/google/services/dns/client.go)),
   which assumes the production URL shape and turns `http://localhost:4599/dns/v1/` into the
   unparseable `http://localhost:4599v1/`. `google_dns_managed_zone` uses the generated client
   and is fine.
+- **`google_project`.** Create and read both succeed, then the provider stalls inside its own
+  project-creation state machine waiting on billing and quota services Cloud de Confiance does
+  not expose. Create the project with `gcloud` or the API — which is how it works on real S3NS
+  anyway — and let Terraform manage what is inside it. The `v1` and `v3` project lifecycles are
+  both emulated.
 - **Service Directory.** Its resources exist only in the `google-beta` provider, which has no
   `service_directory_custom_endpoint` in the GA one — so `minis3ns tf-provider` does not emit
   that argument.
