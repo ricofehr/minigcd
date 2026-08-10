@@ -59,6 +59,28 @@ The guardrails cover the S3NS restrictions that bite in practice:
 | `cluster-mode` | GKE Standard clusters; Autopilot only |
 | `vpc-native` | route-based GKE clusters; VPC-native only |
 | `release-channel` | the GKE Rapid channel; only Stable and Regular exist |
+| `load-balancer-scope` | global backend services, URL maps, target proxies and forwarding rules — only regional load balancers exist |
+| `network-tier` | Standard Tier; only Premium is offered |
+| `backend-type` | backend buckets and Cloud CDN |
+| `certificate-manager` | Google-managed SSL certificates; self-managed only |
+| `armor-tier` | Cloud Armor Enterprise: Adaptive Protection, bot-management rules, reCAPTCHA actions, edge and network-edge policies |
+| `ngfw-tier` | Cloud NGFW Enterprise: TLS inspection and security profile groups |
+| `interconnect-type` | Partner and Cross-Cloud Interconnect; Dedicated only |
+| `kms-protection-level` | Cloud HSM and EKM — `SOFTWARE` is the only protection level, so `generateRandomBytes` is refused too |
+| `sql-engine` | Cloud SQL for SQL Server |
+| `sql-edition` | Cloud SQL Enterprise edition; Enterprise Plus only |
+| `sql-tier` | any tier outside the performance-optimized C3 shapes |
+| `sql-storage` | `PD_SSD` and `PD_HDD`; Hyperdisk Balanced only |
+| `sql-data-cache` | the Cloud SQL data cache |
+| `sql-iam-auth` | IAM database authentication for users and groups; service accounts only |
+| `artifact-format` | Artifact Registry formats other than Docker, Apt and Yum |
+| `artifact-mode` | remote and virtual repositories; standard only |
+| `artifact-cleanup` | Artifact Registry cleanup policies |
+| `dns-visibility` | public DNS zones; private only |
+| `vpc-sc-access-level` | standalone and custom access levels |
+| `vpc-sc-bridge` | service perimeter bridges — use ingress/egress rules |
+| `vpc-sc-service` | restricting an API outside the nineteen VPC-SC supports |
+| `vpc-sc-rule` | naming a service method, service account, identity group or VPC network in a perimeter rule |
 
 The Service Usage gate applies to projects you create **explicitly** (Terraform, `gcloud`,
 Resource Manager), which is where that failure actually bites. Projects the emulator
@@ -112,31 +134,66 @@ curl -X POST $B/zones/u-france-east1-a/instances \
 | Security Token Service | `sts` | workforce / workload federation exchange |
 | Service Usage v1 | `serviceusage` | enable/disable APIs — and the gate other calls check |
 | API Keys v2 | `apikeys` | key CRUD and `keyString` |
+| Access Context Manager v1 | `accesscontextmanager` | VPC-SC: access policies, access levels, service perimeters |
+| Organization Policy v2 | `orgpolicy` | policies, constraints, custom constraints, `getEffectivePolicy` |
+| Access Transparency v1 | `accessapproval` | settings and the approval-request lifecycle |
+| API Discovery Service | `discovery` | directory and per-API documents, generated from the live route table |
 | Cloud Storage v1 | `storage` | buckets, objects, media + multipart + resumable upload, prefix/delimiter listing, IAM |
 | Pub/Sub v1 | `pubsub` | **REST and gRPC**, publish, pull/ack/nack with redelivery, push delivery |
 | BigQuery v2 | `bigquery` | datasets, tables, `insertAll`, jobs — queries run on **DuckDB**, so results are real |
+| BigQuery Reservation v1 | `bigqueryreservation` | commitments, reservations, assignments — slot arithmetic enforced |
+| Lakehouse (BigLake) v1 | `biglake` | Iceberg catalogs, databases, tables |
 | Cloud Logging v2 | `logging` | `entries.write`/`list`, log names, sinks |
 | Cloud Monitoring v3 | `monitoring` | time series, metric and monitored-resource descriptors |
-| Compute Engine v1 | `compute` | instances, Hyperdisk, snapshots, images, machine/disk/accelerator types, VPC networks, subnetworks, firewalls, routes, addresses, templates, MIGs, zonal/regional/global operations |
+| Compute Engine v1 | `compute` | instances, Hyperdisk, snapshots, images, VPC, firewalls, routes, addresses, templates, MIGs, **load balancing, Cloud Armor, Cloud NGFW, Cloud Router/NAT/VPN/Interconnect**, operations |
 | GKE v1 | `container` | Autopilot clusters, operations, server config |
+| Cloud SQL v1beta4 | `sqladmin` | instances, databases, users, backup runs, operations, tiers, flags |
+| Artifact Registry v1 | `artifactregistry` | repositories, packages, versions, tags, docker images, IAM |
+| Cloud KMS v1 | `cloudkms` | key rings, keys, versions — **encrypt/decrypt and sign are real cryptography** |
+| Cloud DNS v1 | `dns` | private managed zones, record sets, changes, server and response policies |
+| Service Directory v1 | `servicedirectory` | namespaces, services, endpoints, `resolve`, IAM |
 
-Compute Engine covers the whole S3NS **Calcul** category: Hyperdisk, Cloud GPUs, Shielded VM
-and Container-Optimized OS are facets of that one API, not separate products.
+**Every product in the Cloud de Confiance catalog is emulated.** `minis3ns catalog` reports
+no `planned` rows.
 
-In the catalog but not yet emulated (they answer `UNIMPLEMENTED`, never a confusing 404):
-Cloud SQL, Artifact Registry, Cloud KMS, Cloud DNS, VPC-SC, Org Policy, Cloud NGFW,
-Cloud Armor, Load Balancing, Service Directory, BigQuery Reservation, Access Context Manager,
-Access Transparency.
+Several catalogued products share one endpoint, because that is how Google's APIs are
+organised — Cloud Armor and Cloud NAT are Compute Engine resources, not services of their own,
+and Terraform's `google_compute_security_policy` and `google_compute_router_nat` send traffic
+to `compute/v1`. `minis3ns catalog` lists them under the API that serves them:
 
-### What Compute Engine does and does not do
+| Catalogued product | Served by |
+|---|---|
+| Hyperdisk, Cloud GPUs, Shielded VM, Container-Optimized OS | `compute` |
+| Virtual Private Cloud, Cloud Load Balancing, Google Cloud Armor, Cloud NGFW | `compute` |
+| Cloud NAT, Cloud Router, Cloud VPN, Cloud Interconnect, Network Service Tiers, Private Service Connect | `compute` |
+| VPC Service Controls | `accesscontextmanager` |
+| Cloud Audit Logs | `logging` |
+| Workforce / Workload Identity Federation | `sts` |
+| Cloud Code (IntelliJ, VS Code) | *no API — IDE plugins* |
 
-Instances and clusters are **control-plane only**. A VM gets a real status lifecycle
+### What is control plane and what is real
+
+Most of the emulator is **control-plane only**. A VM gets a real status lifecycle
 (`RUNNING` → `TERMINATED` → `RUNNING`), an IP allocated from its subnet, an ephemeral external
 IP when an access config asks for one, and a boot disk materialised as a genuine `disks`
 resource so `disks.list` agrees with the instance — but **nothing boots**, and a startup
 script never runs. Likewise a GKE cluster gets an endpoint and a CA certificate but has no
 Kubernetes API behind it, so **`kubectl` will not talk to it**. This is the same trade-off
 LocalStack makes for EC2: what a local dev loop needs is the control plane.
+
+The same boundary applies to the newer services:
+
+| | Real | Not real |
+|---|---|---|
+| **BigQuery** | queries run on DuckDB, so results are correct | — |
+| **Cloud KMS** | AES-GCM encrypt/decrypt and RSA/EC signing; a signature verifies against the PEM from `getPublicKey` | key material is emulated, not protected |
+| **Cloud SQL** | instance, database and user metadata, connection name, IP, CA certificate | **no MySQL or PostgreSQL listens** — run one in Docker |
+| **Artifact Registry** | repositories, packages, versions, tags, IAM, registry URIs | **`docker push` will not work** — the Registry v2 blob protocol is out of scope |
+| **Cloud DNS** | zones, record sets and the transactional changes API | nothing resolves DNS |
+| **Cloud VPN / Interconnect** | tunnels report `ESTABLISHED`, attachments get link-local addresses | no packets move |
+
+Cloud KMS destroys its key material on `POST /_minis3ns/reset`, like everything else. It is
+emulated key material in a development tool — see [Security](#security).
 
 ## Connecting clients
 
@@ -275,13 +332,18 @@ black . && isort . && flake8 .
 Two suites do the real work.
 
 **Conformance** drives a live emulator through the stock `google-cloud-storage`,
-`google-cloud-pubsub`, `google-cloud-bigquery`, `google-cloud-compute` and
-`google-cloud-container` clients — the only way to know the wire format, and the
-universe-domain handling, is right.
+`google-cloud-pubsub`, `google-cloud-bigquery`, `google-cloud-compute`,
+`google-cloud-container` and `google-cloud-kms` clients — the only way to know the wire
+format, and the universe-domain handling, is right. It is what caught the emulator reading
+enums as names when the generated clients ask for `$alt=json;enum-encoding=int` and send
+`1` instead of `"ENCRYPT_DECRYPT"`; the KMS test also round-trips real ciphertext, so a
+wire-format mistake fails a decrypt rather than returning something plausible.
 
-**The IaC fixture** (`tests/tofu/`) provisions a VPC, subnetwork, firewall, C3 instance,
-GKE Autopilot cluster, bucket, topic and dataset with real OpenTofu, then asserts
-`tofu plan` is empty:
+**The IaC fixture** (`tests/tofu/`) provisions nineteen resources with real OpenTofu — VPC,
+subnetwork, firewall, C3 instance, GKE Autopilot cluster, bucket, topic, dataset, KMS key,
+private DNS zone, Artifact Registry repository, Cloud SQL instance and database, regional
+health check, backend service and Cloud Armor policy, and a Cloud Router with Cloud NAT —
+then asserts `tofu plan` is empty:
 
 ```bash
 minis3ns serve &
@@ -291,9 +353,27 @@ tofu plan -detailed-exitcode      # must exit 0
 tofu destroy -auto-approve
 ```
 
-The no-drift assertion is the sharp one: any field the provider defaults but the emulator
-does not return becomes a permanent in-place update. See `tests/tofu/README.md` for the bugs
-it has already caught — including one that panicked the provider process outright.
+The no-drift assertion is the sharp one, and it cuts both ways: a field the provider defaults
+but the emulator does not return becomes a permanent in-place update, and a field the emulator
+returns that the configuration never declared becomes a permanent removal. See
+`tests/tofu/README.md` for the bugs it has already caught — including two that panicked the
+provider process outright.
+
+### Known Terraform limitations
+
+Two resources cannot be driven against **any** endpoint override, for reasons in the provider
+rather than the emulator. Both APIs are fully emulated; use `gcloud`, a client library or
+`curl` for them.
+
+- **`google_dns_record_set`.** The provider builds its DNS client with
+  `strings.ReplaceAll(RemoveBasePathVersion(base), "/dns/", "")`
+  ([`google/services/dns/client.go`](https://github.com/hashicorp/terraform-provider-google/blob/main/google/services/dns/client.go)),
+  which assumes the production URL shape and turns `http://localhost:4599/dns/v1/` into the
+  unparseable `http://localhost:4599v1/`. `google_dns_managed_zone` uses the generated client
+  and is fine.
+- **Service Directory.** Its resources exist only in the `google-beta` provider, which has no
+  `service_directory_custom_endpoint` in the GA one — so `minis3ns tf-provider` does not emit
+  that argument.
 
 ## Security
 
@@ -314,6 +394,16 @@ Hardening that is in place regardless, because these would be dangerous even loc
 - **The local CA is name-constrained** to `.s3nsapis.fr` and `localhost`, so the certificate you
   are asked to trust system-wide cannot sign for anything else. Its key is created `0600`.
 - **Query results are capped** at 100 000 rows, and `maxResults` is honoured.
+- **Private material is never echoed back.** An SSL certificate's `privateKey` and a VPN
+  tunnel's `sharedSecret` are accepted and dropped, as the real APIs do — otherwise they
+  would appear in every `list` response.
+
+**Cloud KMS is not a key management service.** The cryptography is real — AES-GCM, RSA, EC —
+but the keys are not protected: symmetric key material is derived deterministically from the
+key version's resource name, so anyone who knows the name can decrypt, and asymmetric private
+keys sit in the state store in plaintext. That is deliberate, so a persisted emulator can
+still decrypt what it encrypted before a restart. **Never encrypt anything real with it**, and
+never copy a ciphertext it produced into somewhere that matters.
 
 Pub/Sub **push subscriptions post to whatever `pushEndpoint` you configure**, with no
 domain-ownership check — that is inherent to emulating push locally, but it means a push

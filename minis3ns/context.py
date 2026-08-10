@@ -6,17 +6,28 @@ from dataclasses import dataclass
 
 from .application.parity import ParityRules
 from .application.ports import ObjectStore, SqlEngine
+from .application.services.accessapproval import AccessApprovalService
+from .application.services.accesscontextmanager import AccessContextManagerService
 from .application.services.apikeys import ApiKeysService
+from .application.services.artifactregistry import ArtifactRegistryService
 from .application.services.base import ServiceDeps
+from .application.services.biglake import BigLakeService
 from .application.services.bigquery import BigQueryService
 from .application.services.bigquery import schema_name as bigquery_schema_name
+from .application.services.bigqueryreservation import BigQueryReservationService
+from .application.services.cloudkms import CloudKmsService
 from .application.services.compute import ComputeService
 from .application.services.container import ContainerService
+from .application.services.discovery import DiscoveryService
+from .application.services.dns import CloudDnsService
 from .application.services.iam import IamService
 from .application.services.observability import LoggingService, MonitoringService
+from .application.services.orgpolicy import OrgPolicyService
 from .application.services.pubsub import PubSubService
 from .application.services.resourcemanager import ResourceManagerService
+from .application.services.servicedirectory import ServiceDirectoryService
 from .application.services.serviceusage import ServiceUsageService
+from .application.services.sqladmin import CloudSqlService
 from .application.services.storage import StorageService
 from .application.services.sts import StsService
 from .config import Settings
@@ -48,6 +59,17 @@ class Context:
     monitoring: MonitoringService
     compute: ComputeService
     container: ContainerService
+    cloudkms: CloudKmsService
+    sqladmin: CloudSqlService
+    artifactregistry: ArtifactRegistryService
+    dns: CloudDnsService
+    servicedirectory: ServiceDirectoryService
+    orgpolicy: OrgPolicyService
+    accesscontextmanager: AccessContextManagerService
+    bigqueryreservation: BigQueryReservationService
+    accessapproval: AccessApprovalService
+    biglake: BigLakeService
+    discovery: DiscoveryService
 
     objects: ObjectStore
     sql: SqlEngine
@@ -132,4 +154,15 @@ def build_context(settings: Settings | None = None) -> Context:
         monitoring=MonitoringService(deps),
         compute=ComputeService(deps),
         container=ContainerService(deps),
+        cloudkms=CloudKmsService(deps),
+        sqladmin=CloudSqlService(deps),
+        artifactregistry=ArtifactRegistryService(deps),
+        dns=CloudDnsService(deps),
+        servicedirectory=ServiceDirectoryService(deps),
+        orgpolicy=OrgPolicyService(deps),
+        accesscontextmanager=AccessContextManagerService(deps),
+        bigqueryreservation=BigQueryReservationService(deps),
+        accessapproval=AccessApprovalService(deps),
+        biglake=BigLakeService(deps),
+        discovery=DiscoveryService(deps),
     )

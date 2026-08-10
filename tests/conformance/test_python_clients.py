@@ -282,3 +282,65 @@ class TestContainerClient:
                 ),
             )
         assert "Autopilot" in str(raised.value)
+
+
+class TestCloudKmsClient:
+    """The highest-value new client to prove out.
+
+    Cloud KMS is proto3-JSON over a ``projects/*/locations/*`` path — the exact shape six of
+    the newly emulated services share — and it round-trips real ciphertext, so a wire-format
+    mistake shows up as a failed decrypt rather than a plausible-looking response.
+
+    The client is driven over REST: its default transport is gRPC, and the emulator serves
+    Cloud KMS over HTTP.
+    """
+
+    @pytest.fixture
+    def kms_client(self, endpoint, credentials):
+        from google.api_core.client_options import ClientOptions
+        from google.cloud import kms_v1
+
+        return kms_v1.KeyManagementServiceClient(
+            credentials=credentials,
+            transport="rest",
+            client_options=ClientOptions(api_endpoint=endpoint, universe_domain=S3NS.api_domain),
+        )
+
+    def test_encrypt_decrypt_round_trip(self, kms_client):
+        from google.cloud import kms_v1
+
+        location = f"projects/{PROJECT}/locations/{S3NS.region}"
+        kms_client.create_key_ring(
+            parent=location, key_ring_id="conf-ring", key_ring=kms_v1.KeyRing()
+        )
+        key = kms_client.create_crypto_key(
+            parent=f"{location}/keyRings/conf-ring",
+            crypto_key_id="conf-key",
+            crypto_key=kms_v1.CryptoKey(purpose=kms_v1.CryptoKey.CryptoKeyPurpose.ENCRYPT_DECRYPT),
+        )
+        assert key.version_template.protection_level == kms_v1.ProtectionLevel.SOFTWARE
+
+        plaintext = b"bonjour le cloud de confiance"
+        encrypted = kms_client.encrypt(name=key.name, plaintext=plaintext)
+        assert encrypted.ciphertext != plaintext
+
+        decrypted = kms_client.decrypt(name=key.name, ciphertext=encrypted.ciphertext)
+        assert decrypted.plaintext == plaintext
+
+    def test_hsm_protection_level_is_refused_by_the_parity_rules(self, kms_client):
+        from google.api_core import exceptions
+        from google.cloud import kms_v1
+
+        location = f"projects/{PROJECT}/locations/{S3NS.region}"
+        with pytest.raises(exceptions.GoogleAPICallError) as raised:
+            kms_client.create_crypto_key(
+                parent=f"{location}/keyRings/conf-ring",
+                crypto_key_id="conf-hsm",
+                crypto_key=kms_v1.CryptoKey(
+                    purpose=kms_v1.CryptoKey.CryptoKeyPurpose.ENCRYPT_DECRYPT,
+                    version_template=kms_v1.CryptoKeyVersionTemplate(
+                        protection_level=kms_v1.ProtectionLevel.HSM
+                    ),
+                ),
+            )
+        assert "Cloud HSM" in str(raised.value)

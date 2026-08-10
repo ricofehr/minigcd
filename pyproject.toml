@@ -44,6 +44,7 @@ conformance = [
     "google-cloud-logging>=3.10",
     "google-cloud-compute>=1.19",
     "google-cloud-container>=2.47",
+    "google-cloud-kms>=2.24",
 ]
 
 [project.urls]

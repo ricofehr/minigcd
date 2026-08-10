@@ -62,6 +62,29 @@ def as_list(payload: Any, field: str, default: list | None = None) -> list:
     raise InvalidArgument(f"Field {field!r} must be an array, got {_kind(value)}.")
 
 
+def as_enum(payload: Any, field: str, by_number: dict[int, str], default: str = "") -> str:
+    """Read a proto3 enum, which arrives as either its name or its number.
+
+    The generated REST clients request ``$alt=json;enum-encoding=int``, so an enum reaches the
+    emulator as ``1`` rather than ``"ENCRYPT_DECRYPT"``. Proto3 JSON permits both encodings, so
+    the emulator has to accept both — this is the single most common conformance failure, and
+    it is invisible to a handwritten-HTTP test because those always send the name.
+
+    An unknown number is passed through as its digits rather than rejected: the emulator does
+    not need to know every value of an enum it merely echoes.
+    """
+    value = _get(payload, field)
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        raise InvalidArgument(f"Field {field!r} must be an enum name or number, got a boolean.")
+    if isinstance(value, int):
+        return by_number.get(value, str(value))
+    if isinstance(value, str):
+        return value
+    raise InvalidArgument(f"Field {field!r} must be an enum name or number, got {_kind(value)}.")
+
+
 def as_dict_list(payload: Any, field: str) -> list[dict]:
     """An array of objects — the shape of ``disks``, ``networkInterfaces`` and friends."""
     entries = as_list(payload, field)

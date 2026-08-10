@@ -187,8 +187,8 @@ class TestControlPlane:
         assert body["universe"]["region"] == "u-france-east1"
         assert body["universe"]["projectPrefix"] == "s3ns:"
         assert body["parity"] == "strict"
-        assert {"storage", "compute", "container"} <= set(body["services"]["emulated"])
-        assert "cloudkms" in body["services"]["planned"]
+        assert {"storage", "compute", "container", "cloudkms"} <= set(body["services"]["emulated"])
+        assert body["services"]["planned"] == []
 
     def test_reset_wipes_state(self, client, bucket):
         assert client.get(f"/storage/v1/b/{bucket}").status_code == 200

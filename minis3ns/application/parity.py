@@ -26,6 +26,55 @@ MULTI_REGION_LOCATIONS = frozenset(
 GKE_RELEASE_CHANNELS = frozenset({"STABLE", "REGULAR"})
 """Cloud de Confiance offers neither the Rapid channel nor an unspecified one."""
 
+GLOBAL_LOCATION = "global"
+"""Accepted by Cloud KMS and Artifact Registry, and it contains only ``u-france-east1``."""
+
+KMS_PROTECTION_LEVEL = "SOFTWARE"
+"""Cloud HSM and EKM are both absent, which leaves exactly one protection level."""
+
+SQL_DATABASE_ENGINES = ("MYSQL", "POSTGRES")
+"""Cloud SQL for SQL Server is not offered. The tier and storage tables live in
+:mod:`minis3ns.domain.machines`, beside the Compute Engine hardware they mirror."""
+
+SQL_EDITION = "ENTERPRISE_PLUS"
+
+ARTIFACT_FORMATS = frozenset({"DOCKER", "APT", "YUM"})
+ARTIFACT_MODE = "STANDARD_REPOSITORY"
+
+NETWORK_TIER = "PREMIUM"
+"""Standard Tier is not offered, so every address and forwarding rule is Premium."""
+
+DEDICATED_INTERCONNECT = "DEDICATED"
+
+VPC_SC_SUPPORTED_SERVICE_KEYS = frozenset(
+    {
+        "artifactregistry",
+        "bigquery",
+        "bigqueryreservation",
+        "cloudkms",
+        "cloudresourcemanager",
+        "compute",
+        "container",
+        "dns",
+        "iam",
+        "iamcredentials",
+        "logging",
+        "monitoring",
+        "orgpolicy",
+        "pubsub",
+        "servicedirectory",
+        "serviceusage",
+        "sqladmin",
+        "storage",
+        "sts",
+    }
+)
+"""The nineteen APIs a service perimeter can restrict, per the VPC-SC differences page.
+
+Catalog keys rather than endpoints, so the check still holds if the universe changes: the
+endpoint is derived from :class:`~minis3ns.domain.universe.Universe` where it is used.
+"""
+
 
 class ParityMode(Enum):
     STRICT = "strict"
@@ -225,6 +274,316 @@ class ParityRules:
             f"{' and '.join(sorted(GKE_RELEASE_CHANNELS))} are offered.",
         )
 
+    # --- Cloud KMS ----------------------------------------------------------------------
+
+    def check_kms_location(self, location: str | None) -> None:
+        """Like :meth:`check_location`, but ``global`` is legal and means ``u-france-east1``."""
+        if location and location.strip().lower() == GLOBAL_LOCATION:
+            return
+        self.check_location(location)
+
+    def check_protection_level(self, level: str | None) -> None:
+        """Cloud HSM and EKM over internet are both absent, leaving software keys only."""
+        if not level or str(level).upper() == KMS_PROTECTION_LEVEL:
+            return
+        self._violation(
+            "kms-protection-level",
+            f"Protection level {level!r} is not available in Cloud de Confiance. Cloud HSM and "
+            f"external key management are not offered; use {KMS_PROTECTION_LEVEL!r}.",
+        )
+
+    def check_random_bytes(self) -> None:
+        self._violation(
+            "kms-protection-level",
+            "'generateRandomBytes' is not supported in Cloud de Confiance; it requires a "
+            "Cloud HSM, and no HSM protection level is offered.",
+        )
+
+    # --- Cloud SQL ----------------------------------------------------------------------
+
+    def check_database_version(self, version: str | None) -> None:
+        if not version:
+            return
+        engine = str(version).upper().split("_", 1)[0]
+        if engine in SQL_DATABASE_ENGINES:
+            return
+        self._violation(
+            "sql-engine",
+            f"Database version {version!r} is not available in Cloud de Confiance. Cloud SQL "
+            f"for SQL Server is not offered; use MySQL or PostgreSQL.",
+        )
+
+    def check_sql_edition(self, edition: str | None) -> None:
+        if not edition or str(edition).upper() == SQL_EDITION:
+            return
+        self._violation(
+            "sql-edition",
+            f"Cloud SQL edition {edition!r} is not available in Cloud de Confiance. Only "
+            f"{SQL_EDITION!r} is offered.",
+        )
+
+    def check_sql_tier(self, tier: str | None) -> None:
+        if not tier or tier in machines.SQL_TIERS:
+            return
+        self._violation(
+            "sql-tier",
+            f"Cloud SQL tier {tier!r} is not available in Cloud de Confiance. Only the "
+            f"performance-optimized C3 tiers are offered: {', '.join(machines.SQL_TIERS)}.",
+        )
+
+    def check_sql_storage(self, storage_type: str | None) -> None:
+        if not storage_type or str(storage_type).upper() in machines.SQL_STORAGE_TYPES:
+            return
+        self._violation(
+            "sql-storage",
+            f"Cloud SQL storage type {storage_type!r} is not available in Cloud de Confiance. "
+            "Hyperdisk Balanced and Hyperdisk Balanced High Availability are the only options; "
+            "PD_SSD and PD_HDD do not exist.",
+        )
+
+    def check_sql_iam_user_type(self, user_type: str | None) -> None:
+        """IAM database authentication covers service accounts only, not humans or groups."""
+        if not user_type or str(user_type).upper() not in ("CLOUD_IAM_USER", "CLOUD_IAM_GROUP"):
+            return
+        self._violation(
+            "sql-iam-auth",
+            f"Cloud SQL user type {user_type!r} is not available in Cloud de Confiance. IAM "
+            "database authentication is limited to service accounts, so use "
+            "'CLOUD_IAM_SERVICE_ACCOUNT'.",
+        )
+
+    def check_sql_data_cache(self, enabled: bool) -> None:
+        if not enabled:
+            return
+        self._violation(
+            "sql-data-cache",
+            "The Cloud SQL data cache is not available in Cloud de Confiance.",
+        )
+
+    # --- Artifact Registry --------------------------------------------------------------
+
+    def check_repository_format(self, repository_format: str | None) -> None:
+        if not repository_format or str(repository_format).upper() in ARTIFACT_FORMATS:
+            return
+        self._violation(
+            "artifact-format",
+            f"Repository format {repository_format!r} is not available in Cloud de Confiance. "
+            f"Only {', '.join(sorted(ARTIFACT_FORMATS))} repositories are offered.",
+        )
+
+    def check_repository_mode(self, mode: str | None) -> None:
+        if not mode or str(mode).upper() == ARTIFACT_MODE:
+            return
+        self._violation(
+            "artifact-mode",
+            f"Repository mode {mode!r} is not available in Cloud de Confiance. Remote and "
+            f"virtual repositories are not offered; use {ARTIFACT_MODE!r}.",
+        )
+
+    def check_cleanup_policies(self, policies: dict | list | None) -> None:
+        if not policies:
+            return
+        self._violation(
+            "artifact-cleanup",
+            "Artifact Registry cleanup policies are not available in Cloud de Confiance.",
+        )
+
+    # --- Cloud DNS ----------------------------------------------------------------------
+
+    def check_zone_visibility(self, visibility: str | None) -> None:
+        """Only private zones exist; a public zone would need public DNS resolution."""
+        if not visibility or str(visibility).lower() == "private":
+            return
+        self._violation(
+            "dns-visibility",
+            f"DNS zone visibility {visibility!r} is not available in Cloud de Confiance. Only "
+            "private zones are offered; public DNS zones are not supported.",
+        )
+
+    # --- Cloud Load Balancing, Cloud Armor and Cloud NGFW -------------------------------
+
+    def check_regional_scope(self, kind: str, scope: str) -> None:
+        """Cloud de Confiance is one region, so every load balancer resource is regional."""
+        if scope == "region":
+            return
+        self._violation(
+            "load-balancer-scope",
+            f"Global {kind} are not available in Cloud de Confiance. Only regional load "
+            f"balancers exist, so use the regional {kind} in {self.universe.region!r}.",
+        )
+
+    def check_network_tier(self, tier: str | None) -> None:
+        if not tier or str(tier).upper() == NETWORK_TIER:
+            return
+        self._violation(
+            "network-tier",
+            f"Network Service Tier {tier!r} is not available in Cloud de Confiance. Only "
+            f"{NETWORK_TIER} Tier is offered.",
+        )
+
+    def check_backend(self, backend: dict) -> None:
+        """A backend bucket has no equivalent: Cloud CDN and backend buckets are both absent."""
+        if "/backendBuckets/" in str(backend.get("group") or ""):
+            self._violation(
+                "backend-type",
+                "Backend buckets referencing Cloud Storage are not available in Cloud de "
+                "Confiance; back the load balancer with an instance group instead.",
+            )
+
+    def check_backend_service_payload(self, payload: dict) -> None:
+        if payload.get("bucketName") or payload.get("cdnPolicy") or payload.get("enableCDN"):
+            self._violation(
+                "backend-type",
+                "Cloud CDN and backend buckets are not available in Cloud de Confiance.",
+            )
+        for backend in payload.get("backends") or []:
+            if isinstance(backend, dict):
+                self.check_backend(backend)
+
+    def check_managed_certificate(self, certificate: dict) -> None:
+        if certificate.get("managed") or str(certificate.get("type") or "").upper() == "MANAGED":
+            self._violation(
+                "certificate-manager",
+                "Google-managed SSL certificates and Certificate Manager are not available in "
+                "Cloud de Confiance; upload a self-managed certificate instead.",
+            )
+
+    def check_security_policy(self, policy: dict) -> None:
+        """Cloud Armor Enterprise does not exist here, and neither do edge policies."""
+        policy_type = str(policy.get("type") or "").upper()
+        if policy_type and policy_type != "CLOUD_ARMOR":
+            self._violation(
+                "armor-tier",
+                f"Security policy type {policy_type!r} is not available in Cloud de Confiance. "
+                "Only regional external Application Load Balancer policies ('CLOUD_ARMOR') are "
+                "offered; edge and network-edge policies are not.",
+            )
+        # Only when it is actually turned on: the Terraform provider emits the block with
+        # ``enable = false`` in configurations that do not use Adaptive Protection at all, and
+        # refusing those would be a false positive on a perfectly valid S3NS deployment.
+        defense = (policy.get("adaptiveProtectionConfig") or {}).get("layer7DdosDefenseConfig")
+        if isinstance(defense, dict) and defense.get("enable"):
+            self._violation(
+                "armor-tier",
+                "Adaptive Protection requires Cloud Armor Enterprise, which is not available "
+                "in Cloud de Confiance.",
+            )
+        for rule in policy.get("rules") or []:
+            if isinstance(rule, dict):
+                self.check_security_policy_rule(rule)
+
+    def check_security_policy_rule(self, rule: dict) -> None:
+        action = str(rule.get("action") or "").lower()
+        if "recaptcha" in action or "redirect" in action:
+            self._violation(
+                "armor-tier",
+                f"Security policy action {rule.get('action')!r} needs reCAPTCHA, which is not "
+                "available in Cloud de Confiance.",
+            )
+        if _mentions_bot(rule):
+            self._violation(
+                "armor-tier",
+                "Bot management rules require Cloud Armor Enterprise, which is not available "
+                "in Cloud de Confiance.",
+            )
+
+    def check_firewall_policy_rule(self, rule: dict) -> None:
+        """Cloud NGFW Enterprise — the layer-7 tier — is not offered."""
+        if rule.get("securityProfileGroup") or rule.get("tlsInspect"):
+            self._violation(
+                "ngfw-tier",
+                "Security profile groups and TLS inspection require Cloud NGFW Enterprise, "
+                "which is not available in Cloud de Confiance. Only the Essentials and "
+                "Standard tiers are offered.",
+            )
+
+    # --- Hybrid connectivity ------------------------------------------------------------
+
+    def check_interconnect_type(self, interconnect_type: str | None) -> None:
+        if not interconnect_type or str(interconnect_type).upper() == DEDICATED_INTERCONNECT:
+            return
+        self._violation(
+            "interconnect-type",
+            f"Interconnect type {interconnect_type!r} is not available in Cloud de Confiance. "
+            "Partner Interconnect and Cross-Cloud Interconnect are not offered; use "
+            f"{DEDICATED_INTERCONNECT!r}.",
+        )
+
+    # --- VPC Service Controls -----------------------------------------------------------
+
+    def check_access_level_scope(self, has_parent: bool) -> None:
+        if has_parent:
+            return
+        self._violation(
+            "vpc-sc-access-level",
+            "Standalone access levels are not available in Cloud de Confiance; an access "
+            "level has to belong to an access policy.",
+        )
+
+    def check_custom_access_level(self, level: dict) -> None:
+        if not level.get("custom"):
+            return
+        self._violation(
+            "vpc-sc-access-level",
+            "Custom access levels are not available in Cloud de Confiance; use a basic access "
+            "level with conditions instead.",
+        )
+
+    def check_perimeter_type(self, perimeter_type: str | None) -> None:
+        if not perimeter_type or str(perimeter_type).upper() != "PERIMETER_TYPE_BRIDGE":
+            return
+        self._violation(
+            "vpc-sc-bridge",
+            "Service perimeter bridges are not available in Cloud de Confiance; use ingress "
+            "and egress rules to allow traffic between perimeters.",
+        )
+
+    def check_perimeter_services(self, services: list) -> None:
+        supported = {self.universe.endpoint(key) for key in VPC_SC_SUPPORTED_SERVICE_KEYS}
+        for service in services:
+            if service in ("*", "RESTRICTED-SERVICES") or service in supported:
+                continue
+            self._violation(
+                "vpc-sc-service",
+                f"Service {service!r} cannot be restricted by a perimeter in Cloud de "
+                "Confiance; only the nineteen supported APIs can. See "
+                "https://documentation.s3ns.fr/vpc-service-controls/docs/tpc-differences.",
+            )
+
+    def check_perimeter_rule(self, rule: dict) -> None:
+        """Ingress and egress rules are far narrower here than on Google Cloud.
+
+        The differences page rules out four things a rule can normally say: a service method,
+        a service account or identity group, a third-party identity, and a VPC network.
+        """
+        for section in ("ingressFrom", "egressFrom", "ingressTo", "egressTo"):
+            block = rule.get(section)
+            if not isinstance(block, dict):
+                continue
+            if block.get("identityType") == "ANY_SERVICE_ACCOUNT" or any(
+                str(identity).startswith(("serviceAccount:", "group:"))
+                for identity in block.get("identities") or []
+            ):
+                self._violation(
+                    "vpc-sc-rule",
+                    "Service accounts and identity groups cannot be named in Cloud de "
+                    "Confiance perimeter rules.",
+                )
+            for source in block.get("sources") or []:
+                if isinstance(source, dict) and source.get("resource"):
+                    self._violation(
+                        "vpc-sc-rule",
+                        "VPC networks cannot be named as sources in Cloud de Confiance "
+                        "perimeter rules; use an access level instead.",
+                    )
+            for operation in block.get("operations") or []:
+                if isinstance(operation, dict) and operation.get("methodSelectors"):
+                    self._violation(
+                        "vpc-sc-rule",
+                        "Service methods cannot be named in Cloud de Confiance perimeter "
+                        "rules; allow the whole service instead.",
+                    )
+
     def _violation(self, rule: str, message: str) -> None:
         if self.mode is ParityMode.OFF:
             return
@@ -232,6 +591,19 @@ class ParityRules:
             logger.warning("parity[%s]: %s", rule, message)
             return
         raise S3nsUnsupported(message, rule=rule)
+
+
+def _mentions_bot(rule: dict) -> bool:
+    """Whether a preconfigured WAF rule pulls in a bot-management expression set.
+
+    Bot management lives in the ``expr`` rather than a dedicated field, so there is nothing
+    more structural to match on than the rule set name Google gives it.
+    """
+    match = rule.get("match")
+    if not isinstance(match, dict):
+        return False
+    expression = (match.get("expr") or {}).get("expression", "")
+    return "bot" in str(expression).lower()
 
 
 def _short_name(value: str) -> str:

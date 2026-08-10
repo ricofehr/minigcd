@@ -259,11 +259,16 @@ class TestServiceUsage:
         assert response.status_code == 400
 
     def test_disabled_filter_lists_the_rest_of_the_catalog(self, client):
-        client.post(f"/serviceusage/v1/projects/{PROJECT}/services/storage.s3nsapis.fr:enable")
-        body = client.get(
-            f"/serviceusage/v1/projects/{PROJECT}/services?filter=state:DISABLED"
-        ).json()
-        names = {service["config"]["name"] for service in body["services"]}
+        """The project is created explicitly, so only the default APIs start enabled.
+
+        A project the emulator auto-creates has everything enabled, which would leave this
+        filter with nothing to report.
+        """
+        project = "s3ns:explicit-project"
+        client.post("/cloudresourcemanager/v3/projects", json={"projectId": project})
+        client.post(f"/serviceusage/v1/projects/{project}/services/storage.s3nsapis.fr:enable")
+        body = client.get(f"/serviceusage/v1/projects/{project}/services?filter=state:DISABLED")
+        names = {service["config"]["name"] for service in body.json()["services"]}
         assert "storage.s3nsapis.fr" not in names
         assert "cloudkms.s3nsapis.fr" in names
 

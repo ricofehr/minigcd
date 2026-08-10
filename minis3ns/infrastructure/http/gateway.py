@@ -34,6 +34,11 @@ class Gateway:
     def __init__(self, context: Context):
         self.context = context
         self.routers = build_routers(context)
+        # Late binding, not constructor injection: the routers are built *from* the context
+        # the discovery service lives in, so passing them in at construction is a cycle.
+        context.discovery.bind_routes(
+            {key: router.templates for key, router in self.routers.items()}
+        )
 
     def resolve(self, request: Request) -> tuple[catalog.ServiceDescriptor, str]:
         """Return the target service and the native path, or raise."""

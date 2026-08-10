@@ -93,3 +93,128 @@ resource "google_bigquery_dataset" "warehouse" {
   dataset_id = "tf_warehouse"
   location   = "u-france-east1"
 }
+
+# --- Added when the rest of the S3NS catalog was emulated ----------------------------------
+# Everything below exists to catch Terraform drift, which is the failure mode a plain HTTP
+# test cannot see: a field the provider defaults but the emulator omits reads as a permanent
+# in-place update, and `tofu plan -detailed-exitcode` is what turns that into a CI failure.
+
+resource "google_kms_key_ring" "main" {
+  name     = "tf-keyring"
+  location = "u-france-east1"
+}
+
+resource "google_kms_crypto_key" "data" {
+  name     = "tf-key"
+  key_ring = google_kms_key_ring.main.id
+
+  version_template {
+    algorithm        = "GOOGLE_SYMMETRIC_ENCRYPTION"
+    protection_level = "SOFTWARE"
+  }
+}
+
+resource "google_dns_managed_zone" "internal" {
+  name        = "tf-internal"
+  dns_name    = "internal.tf.example.fr."
+  description = "Private zone; Cloud de Confiance has no public DNS."
+  visibility  = "private"
+
+  private_visibility_config {
+    networks {
+      network_url = google_compute_network.vpc.id
+    }
+  }
+}
+
+# google_dns_record_set is deliberately absent. It is the one resource that cannot work
+# against any endpoint override: the provider builds its DNS client with
+#   dnsClientBasePath = strings.ReplaceAll(RemoveBasePathVersion(base), "/dns/", "")
+# (google/services/dns/client.go), which assumes the production URL shape and turns
+# http://localhost:4599/dns/v1/ into the unparseable http://localhost:4599v1/ — a provider
+# panic, not an emulator bug. The emulator serves changes and rrsets; drive them with gcloud,
+# a client library, or curl. google_dns_managed_zone uses the generated client and is fine.
+
+resource "google_artifact_registry_repository" "images" {
+  repository_id = "tf-images"
+  location      = "u-france-east1"
+  format        = "DOCKER"
+  description   = "Standard mode; remote and virtual repositories do not exist here."
+}
+
+resource "google_sql_database_instance" "main" {
+  name                = "tf-db"
+  region              = "u-france-east1"
+  database_version    = "POSTGRES_16"
+  deletion_protection = false
+
+  settings {
+    tier    = "db-perf-optimized-C-4"
+    edition = "ENTERPRISE_PLUS"
+  }
+}
+
+resource "google_sql_database" "app" {
+  name     = "tf_app"
+  instance = google_sql_database_instance.main.name
+}
+
+# Service Directory is deliberately absent: its resources exist only in the google-beta
+# provider, and this fixture pins the GA one.
+
+# Regional load balancing: Cloud de Confiance has no global load balancer at all.
+resource "google_compute_region_health_check" "http" {
+  name   = "tf-health-check"
+  region = "u-france-east1"
+
+  http_health_check {
+    port = 8080
+  }
+}
+
+resource "google_compute_region_backend_service" "app" {
+  name                  = "tf-backend"
+  region                = "u-france-east1"
+  load_balancing_scheme = "INTERNAL_MANAGED"
+  protocol              = "HTTP"
+  health_checks         = [google_compute_region_health_check.http.id]
+}
+
+resource "google_compute_region_security_policy" "armor" {
+  name        = "tf-armor"
+  region      = "u-france-east1"
+  type        = "CLOUD_ARMOR"
+  description = "Cloud Armor Standard; Enterprise is not offered."
+
+  # The API creates this catch-all rule with every policy, so the configuration has to
+  # declare it or every plan proposes removing it — true against real Cloud Armor too.
+  rules {
+    action      = "allow"
+    priority    = 2147483647
+    description = "default rule"
+    match {
+      versioned_expr = "SRC_IPS_V1"
+      config {
+        src_ip_ranges = ["*"]
+      }
+    }
+  }
+}
+
+resource "google_compute_router" "nat_router" {
+  name    = "tf-router"
+  region  = "u-france-east1"
+  network = google_compute_network.vpc.name
+
+  bgp {
+    asn = 64514
+  }
+}
+
+resource "google_compute_router_nat" "nat" {
+  name                               = "tf-nat"
+  router                             = google_compute_router.nat_router.name
+  region                             = "u-france-east1"
+  nat_ip_allocate_option             = "AUTO_ONLY"
+  source_subnetwork_ip_ranges_to_nat = "ALL_SUBNETWORKS_ALL_IP_RANGES"
+}
