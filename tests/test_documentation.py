@@ -1,0 +1,141 @@
+"""The ``documentation/`` folder, pinned to the catalog.
+
+Prose cannot be tested, but the facts around it can. These assertions cover the parts most
+likely to go stale — a service added without a page, an endpoint renamed, a parity rule id
+cited that no longer exists — so the folder fails the suite instead of quietly lying.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from minis3ns.domain import catalog
+
+DOCS = Path(__file__).resolve().parent.parent / "documentation"
+PARITY_SOURCE = Path(__file__).resolve().parent.parent / "minis3ns" / "application" / "parity.py"
+
+REQUIRED_SECTIONS = ("## What it is", "## On Cloud de Confiance", "## In minis3ns", "## Terraform")
+
+BACKTICKED = re.compile(r"`([a-z][a-z0-9-]*)`")
+"""Any lower-case identifier in backticks. Intersected with the real rule ids, so exact."""
+
+HYPHENATED = re.compile(r"`([a-z][a-z0-9]*(?:-[a-z0-9]+)+)`")
+"""The kebab-case subset, used to spot a mistyped rule id rather than an exact match."""
+
+
+def folder_for(category: str) -> str:
+    """``Access and resource management`` -> ``access-and-resource-management``."""
+    return category.lower().replace(" ", "-")
+
+
+def page_for(service: catalog.ServiceDescriptor) -> Path:
+    return DOCS / folder_for(service.category) / f"{service.key}.md"
+
+
+EMULATED = list(catalog.emulated())
+PAGES = sorted(path for path in DOCS.rglob("*.md") if path.name != "README.md")
+
+
+class TestCoverage:
+    @pytest.mark.parametrize("service", EMULATED, ids=lambda service: service.key)
+    def test_every_emulated_service_has_a_page(self, service):
+        assert page_for(service).is_file(), f"missing documentation for {service.key}"
+
+    def test_every_page_belongs_to_a_service(self):
+        expected = {page_for(service) for service in EMULATED}
+        assert set(PAGES) == expected
+
+    def test_one_folder_per_service_family(self):
+        folders = {path.parent.name for path in PAGES}
+        assert folders == {folder_for(service.category) for service in EMULATED}
+
+
+class TestPageStructure:
+    @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.stem)
+    def test_has_the_required_sections(self, page):
+        text = page.read_text()
+        missing = [section for section in REQUIRED_SECTIONS if section not in text]
+        assert not missing, f"{page.name} is missing {missing}"
+
+    @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.stem)
+    def test_states_its_real_endpoint(self, page):
+        service = catalog.get(page.stem)
+        assert service is not None
+        assert service.service_name() in page.read_text()
+
+    @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.stem)
+    def test_states_its_local_root(self, page):
+        """The synthetic root is how a reader reaches the service in override mode."""
+        service = catalog.get(page.stem)
+        assert service is not None
+        root = f"{service.synthetic_root}/{service.default_version}/"
+        assert root in page.read_text(), f"{page.name} does not mention {root}"
+
+    @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.stem)
+    def test_starts_with_the_service_title(self, page):
+        service = catalog.get(page.stem)
+        assert service is not None
+        assert page.read_text().startswith(f"# {service.title}\n")
+
+
+@pytest.fixture(scope="session")
+def readme() -> str:
+    return (DOCS / "README.md").read_text()
+
+
+@pytest.fixture(scope="session")
+def known_rules() -> set[str]:
+    """Every rule id ``ParityRules`` can raise, read from the source."""
+    return set(re.findall(r'_violation\(\s*"([a-z0-9-]+)"', PARITY_SOURCE.read_text()))
+
+
+class TestIndex:
+    @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.stem)
+    def test_readme_links_every_page(self, readme, page):
+        link = f"{page.parent.name}/{page.name}"
+        assert link in readme, f"documentation/README.md does not link {link}"
+
+    def test_every_readme_link_resolves(self, readme):
+        for target in re.findall(r"\]\((?!https?:)([^)#]+)\)", readme):
+            assert (DOCS / target).resolve().exists(), f"broken link in README: {target}"
+
+    def test_page_cross_links_resolve(self):
+        for page in PAGES:
+            for target in re.findall(r"\]\((?!https?:)([^)#]+)\)", page.read_text()):
+                resolved = (page.parent / target).resolve()
+                assert resolved.exists(), f"broken link in {page.name}: {target}"
+
+
+class TestParityRuleCitations:
+    """Pages name parity rules by id, so the doc and the error message stay in one vocabulary."""
+
+    def test_the_rules_are_discoverable(self, known_rules):
+        assert {"single-region", "machine-type", "sql-tier"} <= known_rules
+
+    @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.stem)
+    def test_cited_rules_exist(self, page, known_rules):
+        """Catch a mistyped rule id without flagging every kebab-case word.
+
+        A page is full of identifiers that look alike — ``u-france-east1``,
+        ``hyperdisk-balanced``, ``db-perf-optimized-C-4``. Only tokens sharing a first segment
+        with a real rule are treated as rule citations, which is enough to catch ``sql-tiers``
+        or ``armor-tiers`` while ignoring the rest.
+        """
+        families = {rule.split("-")[0] for rule in known_rules if "-" in rule}
+        unknown = {
+            token
+            for token in HYPHENATED.findall(page.read_text())
+            if token.split("-")[0] in families and token not in known_rules
+        }
+        assert not unknown, f"{page.name} cites unknown parity rule(s) {sorted(unknown)}"
+
+    def test_the_documented_rules_are_actually_cited(self, known_rules):
+        """Every rule should be findable from the docs, or a reader cannot look one up."""
+        cited: set[str] = set()
+        for page in PAGES:
+            cited |= set(BACKTICKED.findall(page.read_text())) & known_rules
+        uncited = known_rules - cited
+        assert not uncited, f"parity rules documented nowhere: {sorted(uncited)}"

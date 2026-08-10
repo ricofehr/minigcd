@@ -93,6 +93,40 @@ class TestResourceManager:
         assert body["lifecycleState"] == "ACTIVE"
         assert body["projectId"] == PROJECT
 
+    def test_v1_project_lifecycle(self, client):
+        """Terraform's ``google_project`` is a handwritten resource that still calls v1."""
+        created = client.post(
+            "/cloudresourcemanager/v1/projects",
+            json={"projectId": PROJECT, "name": "demo"},
+        ).json()
+        assert created["done"] is True
+        assert created["response"]["@type"].endswith("cloudresourcemanager.v1.Project")
+        assert created["response"]["lifecycleState"] == "ACTIVE"
+
+        renamed = client.put(
+            f"/cloudresourcemanager/v1/projects/{PROJECT}", json={"name": "renamed"}
+        )
+        assert renamed.json()["name"] == "renamed"
+        assert client.delete(f"/cloudresourcemanager/v1/projects/{PROJECT}").status_code == 200
+
+    def test_v1_operation_poll_finds_its_project(self, client):
+        """The provider polls the operation by name; it has to resolve back to the project."""
+        operation = client.post(
+            "/cloudresourcemanager/v1/projects", json={"projectId": PROJECT}
+        ).json()["name"]
+        polled = client.get(f"/cloudresourcemanager/v1/{operation}")
+        assert polled.status_code == 200
+        assert polled.json()["done"] is True
+        assert polled.json()["response"]["projectId"] == PROJECT
+
+    def test_v1_create_enables_only_the_default_services(self, client):
+        """Same rule as v3: an explicitly created project is not fully bootstrapped."""
+        client.post("/cloudresourcemanager/v1/projects", json={"projectId": PROJECT})
+        enabled = client.get(f"/serviceusage/v1/projects/{PROJECT}/services").json()
+        names = {entry["config"]["name"] for entry in enabled["services"]}
+        assert "iam.s3nsapis.fr" in names
+        assert "cloudkms.s3nsapis.fr" not in names
+
 
 class TestIam:
     def test_service_account_email_uses_the_s3ns_domain(self, client):
