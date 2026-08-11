@@ -59,6 +59,23 @@ class TestLoadBalancing:
         assert body["connectionDraining"]["drainingTimeoutSec"] == 300
         assert body["enableCDN"] is False
 
+    def test_request_logging_is_off_until_it_is_asked_for(self, client, backend_service):
+        assert client.get(backend_service).json()["logConfig"] == {
+            "enable": False,
+            "sampleRate": 0,
+        }
+
+    def test_request_logging_can_be_turned_on_by_patch(self, client, backend_service):
+        """Ignoring logConfig on patch left the change proposed by every later plan."""
+        response = client.patch(
+            backend_service, json={"logConfig": {"enable": True, "sampleRate": 1.0}}
+        )
+        assert response.status_code == 200
+        assert client.get(backend_service).json()["logConfig"] == {
+            "enable": True,
+            "sampleRate": 1.0,
+        }
+
     def test_locality_lb_policy_is_echoed_only_when_it_was_sent(self, client, backend_service):
         """Defaulting it made every `tofu plan` propose removing a policy nobody asked for."""
         assert "localityLbPolicy" not in client.get(backend_service).json()
@@ -223,6 +240,34 @@ class TestCloudArmor:
             2000,
             2147483647,
         ]
+
+    def test_rate_limiting_survives_the_round_trip(self, client, policy):
+        """Rate limiting is the part of Cloud Armor Cloud de Confiance does sell, so a rule
+        that carries it has to read back unchanged rather than lose the block."""
+        client.post(
+            f"{policy}/addRule",
+            json={
+                "priority": 2000,
+                "action": "rate_based_ban",
+                "rateLimitOptions": {
+                    "enforceOnKey": "IP",
+                    "conformAction": "allow",
+                    "exceedAction": "deny(429)",
+                    "banDurationSec": 300,
+                    "rateLimitThreshold": {"count": 100, "intervalSec": 60},
+                },
+            },
+        )
+        options = client.get(f"{policy}/getRule?priority=2000").json()["rateLimitOptions"]
+        assert options["enforceOnKey"] == "IP"
+        assert options["exceedAction"] == "deny(429)"
+        assert options["banDurationSec"] == 300
+        assert options["rateLimitThreshold"] == {"count": 100, "intervalSec": 60}
+
+    def test_rules_without_rate_limiting_omit_the_block(self, client, policy):
+        """Echoing an empty one back is drift on every other rule in the policy."""
+        client.post(f"{policy}/addRule", json={"priority": 1000, "action": "deny(403)"})
+        assert "rateLimitOptions" not in client.get(f"{policy}/getRule?priority=1000").json()
 
     def test_get_and_remove_a_rule(self, client, policy):
         client.post(f"{policy}/addRule", json={"priority": 1000, "action": "deny(403)"})

@@ -18,6 +18,24 @@ def build(context: "Context") -> list[Router]:
     router = Router("pubsub")
     service = context.pubsub
 
+    # --- IAM, on topics and subscriptions alike ------------------------------------------
+    @router.get("/v1/{resource=**}:getIamPolicy")
+    async def get_iam_policy(request: Request, params: dict[str, str]) -> Response:
+        del request
+        return json_response(service.get_iam_policy(params["resource"]))
+
+    @router.post("/v1/{resource=**}:setIamPolicy")
+    async def set_iam_policy(request: Request, params: dict[str, str]) -> Response:
+        body = await read_json(request)
+        return json_response(service.set_iam_policy(params["resource"], body))
+
+    @router.post("/v1/{resource=**}:testIamPermissions")
+    async def test_iam_permissions(request: Request, params: dict[str, str]) -> Response:
+        body = await read_json(request)
+        return json_response(
+            service.test_iam_permissions(params["resource"], body.get("permissions", []))
+        )
+
     # --- custom methods first: their literal suffix disambiguates the resource path ------
     @router.post("/v1/projects/{project}/topics/{topic}:publish")
     async def publish(request: Request, params: dict[str, str]) -> Response:

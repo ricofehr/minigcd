@@ -90,6 +90,7 @@ class CloudSqlService:
         database_version = as_str(payload, "databaseVersion", DEFAULT_DATABASE_VERSION)
         self.deps.parity.check_database_version(database_version)
         settings = self._build_settings(as_dict(payload, "settings"))
+        master = as_str(payload, "masterInstanceName")
 
         instance = {
             "kind": "sql#instance",
@@ -99,7 +100,11 @@ class CloudSqlService:
             "databaseVersion": database_version,
             "databaseInstalledVersion": database_version,
             "state": "RUNNABLE",
-            "instanceType": as_str(payload, "instanceType", "CLOUD_SQL_INSTANCE"),
+            "instanceType": as_str(
+                payload,
+                "instanceType",
+                "READ_REPLICA_INSTANCE" if master else "CLOUD_SQL_INSTANCE",
+            ),
             "backendType": "SECOND_GEN",
             "connectionName": (f"{strip_project_prefix(project_id)}:{region}:{name}"),
             "gceZone": self.deps.universe.zone_names[0],
@@ -113,8 +118,46 @@ class CloudSqlService:
             "createTime": self.deps.clock.now_rfc3339(),
             "selfLink": self._link(project_id, f"instances/{name}"),
         }
+        if settings["ipConfiguration"].get("pscConfig", {}).get("pscEnabled"):
+            instance["pscServiceAttachmentLink"] = (
+                f"projects/{strip_project_prefix(project_id)}/regions/{region}"
+                f"/serviceAttachments/{name}-psc"
+            )
+        if master:
+            self._attach_replica(project_id, master, name)
+            # Echoed exactly as it arrived. Both `instance` and `project:instance` name the
+            # same primary, and the Terraform provider compares the answer against the string
+            # it sent — normalising one into the other forces a replacement on every plan.
+            instance["masterInstanceName"] = master
+            instance["replicaConfiguration"] = {
+                "kind": "sql#replicaConfiguration",
+                "failoverTarget": as_bool(
+                    as_dict(payload, "replicaConfiguration"), "failoverTarget"
+                ),
+            }
         self.deps.store.put(INSTANCES, key, instance)
         return self._operation(project_id, "CREATE", name, instance["selfLink"])
+
+    def _attach_replica(self, project_id: str, master: str, replica: str) -> None:
+        """Record the replica on its primary. Both ``instance`` and ``project:instance`` name
+        the same one."""
+        master_name = master.rsplit(":", 1)[-1]
+        primary = self.get_instance(project_id, master_name)
+        primary["replicaNames"] = sorted({*primary.get("replicaNames", []), replica})
+        self.deps.store.put(INSTANCES, self._key(project_id, master_name), primary)
+
+    def _detach_replica(self, project_id: str, master: str | None, replica: str) -> None:
+        """Forget a deleted replica, so a re-apply does not read a phantom on the primary."""
+        if not master:
+            return
+        master_name = master.rsplit(":", 1)[-1]
+        primary = self.deps.store.get(INSTANCES, self._key(project_id, master_name))
+        if primary is None:
+            return
+        primary["replicaNames"] = [
+            name for name in primary.get("replicaNames", []) if name != replica
+        ]
+        self.deps.store.put(INSTANCES, self._key(project_id, master_name), primary)
 
     def get_instance(self, project_id: str, name: str) -> dict[str, Any]:
         instance = self.deps.store.get(INSTANCES, self._key(project_id, name))
@@ -152,6 +195,7 @@ class CloudSqlService:
                 "'settings.deletionProtectionEnabled' before deleting it."
             )
         self.deps.store.delete(INSTANCES, self._key(project_id, name))
+        self._detach_replica(project_id, instance.get("masterInstanceName"), name)
         for collection in (DATABASES, USERS, BACKUP_RUNS):
             for key, _ in list(self.deps.store.scan(collection, f"{project_id}/{name}/")):
                 self.deps.store.delete(collection, key)
@@ -415,6 +459,7 @@ class CloudSqlService:
                 "authorizedNetworks": ip_config.get("authorizedNetworks", []),
                 # Private services access does not exist here; Private Service Connect does.
                 "enablePrivatePathForGoogleCloudServices": False,
+                **_psc_config(as_dict(ip_config, "pscConfig")),
             },
             "locationPreference": {
                 "kind": "sql#locationPreference",
@@ -496,6 +541,23 @@ class CloudSqlService:
 
 def _cpus(tier: str) -> int:
     return int(tier.rsplit("-", 1)[-1])
+
+
+def _psc_config(requested: dict[str, Any]) -> dict[str, Any]:
+    """Private Service Connect — the only private connectivity Cloud de Confiance offers.
+
+    Private services access, the VPC-peering model Google Cloud uses for a private IP, is not
+    available here, so a private Cloud SQL instance is reached through a service attachment.
+    Omitted entirely unless asked for: an empty block reads back as drift.
+    """
+    if not requested:
+        return {}
+    return {
+        "pscConfig": {
+            "pscEnabled": as_bool(requested, "pscEnabled"),
+            "allowedConsumerProjects": requested.get("allowedConsumerProjects", []),
+        }
+    }
 
 
 def _numeric_suffix(seed: str) -> str:

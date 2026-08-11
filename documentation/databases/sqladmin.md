@@ -41,6 +41,12 @@ Source: <https://documentation.s3ns.fr/sql/docs/tpc-differences>
 Implemented: instances (create, get, list, patch, delete, restart), databases, users, backup
 runs, operations, and the `tiers` and `flags` catalogues.
 
+**Read replicas** are emulated too: an instance created with `masterInstanceName` comes back
+as a `READ_REPLICA_INSTANCE` and appears in the primary's `replicaNames`, and deleting it
+removes it from that list again. The reference is echoed exactly as it arrived — both
+`instance` and `project:instance` name the same primary, and normalising one into the other
+would make Terraform replace the replica on every plan.
+
 An instance comes back with a real connection name
 (`docs-demo-project:u-france-east1:docs-db`), an allocated IP, a `RUNNABLE` state and a server
 CA certificate — enough for Terraform, `gcloud sql`, and any tooling that reads those fields.

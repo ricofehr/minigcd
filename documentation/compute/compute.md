@@ -65,8 +65,15 @@ Sources: <https://documentation.s3ns.fr/compute/docs/tpc-differences>,
 Implemented: instances (with `start`/`stop`/`reset`, `setMachineType`, `setMetadata`,
 `setLabels`, `attachDisk`/`detachDisk`, `aggregatedList`), disks with resize and snapshots,
 images including `getFromFamily`, the machine/disk/accelerator type catalogues, networks,
-subnetworks, firewalls, routes, addresses, instance templates, managed instance groups, and
-zonal, regional and global operations.
+subnetworks, firewalls, routes, addresses (with `setLabels`), instance templates, unmanaged
+instance groups (with `addInstances`/`removeInstances`/`setNamedPorts`), managed instance
+groups, and zonal, regional and global operations.
+
+A managed group materialises the instance group it owns, under the same name, because that is
+the link a load-balancer backend points at. Instance templates answer to their numeric id as
+well as their name — the Terraform provider reads back the id the insert returned, never the
+name it sent. A subnetwork keeps its `logConfig` (VPC flow logs) and, for a proxy-only subnet,
+its `role`. A boot disk reports the image its family resolved to, not the family path.
 
 Networking additions: regional `healthChecks`, `backendServices`, `urlMaps`, target HTTP/HTTPS/
 TCP proxies, `forwardingRules`, `sslCertificates`, `targetPools` and `securityPolicies` with

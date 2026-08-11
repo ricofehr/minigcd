@@ -20,7 +20,7 @@ from ...domain.names import numeric_id as _numeric_id
 from ...domain.names import short_name as _short
 from ...domain.names import synthetic_address, validate_gce_name
 from ...domain.operation import OperationScope, OperationTarget, compute_operation
-from ..payload import as_bool, as_dict, as_dict_list, as_int, as_list, as_str
+from ..payload import as_bool, as_dict, as_dict_list, as_float, as_int, as_list, as_str
 from .base import ServiceDeps
 from .compute_hybrid import HybridConnectivityMixin
 from .compute_lb import LoadBalancingMixin
@@ -35,6 +35,7 @@ FIREWALLS = "gce_firewalls"
 ROUTES = "gce_routes"
 ADDRESSES = "gce_addresses"
 TEMPLATES = "gce_instance_templates"
+INSTANCE_GROUPS = "gce_instance_groups"
 INSTANCE_GROUP_MANAGERS = "gce_instance_group_managers"
 OPERATIONS = "gce_operations"
 
@@ -212,10 +213,29 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
             "creationTimestamp": self.deps.clock.now_rfc3339(),
             "selfLink": self._link(project_id, f"regions/{region}/subnetworks/{name}"),
         }
+        # A proxy-only subnet carries the role that says whether it is the live one; a regional
+        # load balancer needs one, so dropping the field made every plan propose adding it.
+        if payload.get("role"):
+            subnetwork["role"] = as_str(payload, "role")
+        if payload.get("logConfig"):
+            subnetwork["logConfig"] = self._flow_logs(as_dict(payload, "logConfig"))
         self.deps.store.put(SUBNETWORKS, key, subnetwork)
         return self._operation(
             project_id, "insert", subnetwork["selfLink"], OperationScope.REGIONAL, region
         )
+
+    def _flow_logs(self, config: dict[str, Any]) -> dict[str, Any]:
+        """VPC flow logs. Every field the provider defaults has to come back or plans drift."""
+        log_config = {
+            "enable": as_bool(config, "enable", True),
+            "aggregationInterval": as_str(config, "aggregationInterval", "INTERVAL_5_SEC"),
+            "metadata": as_str(config, "metadata", "INCLUDE_ALL_METADATA"),
+            "filterExpr": as_str(config, "filterExpr", "true"),
+        }
+        log_config["flowSampling"] = as_float(config, "flowSampling", 0.5)
+        if config.get("metadataFields"):
+            log_config["metadataFields"] = as_list(config, "metadataFields")
+        return log_config
 
     def get_subnetwork(self, project_id: str, region: str, name: str) -> dict[str, Any]:
         subnetwork = self.deps.store.get(SUBNETWORKS, f"{project_id}/{region}/{name}")
@@ -358,6 +378,8 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
             "status": "RESERVED",
             "region": self._link(project_id, f"regions/{region}"),
             "networkTier": as_str(payload, "networkTier", "PREMIUM"),
+            "labels": as_dict(payload, "labels"),
+            "labelFingerprint": self.deps.ids.next_id()[:11],
             "creationTimestamp": self.deps.clock.now_rfc3339(),
             "selfLink": self._link(project_id, f"regions/{region}/addresses/{name}"),
         }
@@ -374,6 +396,18 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
 
     def list_addresses(self, project_id: str, region: str) -> list[dict[str, Any]]:
         return [item for _, item in self.deps.store.scan(ADDRESSES, f"{project_id}/{region}/")]
+
+    def set_address_labels(
+        self, project_id: str, region: str, name: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The Terraform provider labels every address it creates, so this is not optional."""
+        address = self.get_address(project_id, region, name)
+        address["labels"] = as_dict(payload, "labels")
+        address["labelFingerprint"] = self.deps.ids.next_id()[:11]
+        self.deps.store.put(ADDRESSES, f"{project_id}/{region}/{name}", address)
+        return self._operation(
+            project_id, "setLabels", address["selfLink"], OperationScope.REGIONAL, region
+        )
 
     def delete_address(self, project_id: str, region: str, name: str) -> dict[str, Any]:
         address = self.get_address(project_id, region, name)
@@ -728,7 +762,13 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
             "selfLink": self._link(project_id, f"global/instanceTemplates/{name}"),
         }
         self.deps.store.put(TEMPLATES, key, template)
-        return self._operation(project_id, "insert", template["selfLink"], OperationScope.GLOBAL)
+        return self._operation(
+            project_id,
+            "insert",
+            template["selfLink"],
+            OperationScope.GLOBAL,
+            target_id=template["id"],
+        )
 
     def _check_instance_properties(self, project_id: str, properties: dict[str, Any]) -> None:
         """The S3NS rules that apply to any VM specification, template or instance alike."""
@@ -751,39 +791,187 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
                 self._require_network(project_id, network)
 
     def get_template(self, project_id: str, name: str) -> dict[str, Any]:
+        """Instance templates are addressable by name *or* by numeric id, as on Google Cloud.
+
+        The Terraform provider reads back the id the insert returned rather than the name it
+        sent, so a name-only lookup fails the apply it just performed.
+        """
         template = self.deps.store.get(TEMPLATES, f"{project_id}/{name}")
-        if template is None:
-            raise NotFound(f"The resource 'instanceTemplates/{name}' was not found")
-        return template
+        if template is not None:
+            return template
+        for _, candidate in self.deps.store.scan(TEMPLATES, f"{project_id}/"):
+            if candidate.get("id") == name:
+                return candidate
+        raise NotFound(f"The resource 'instanceTemplates/{name}' was not found")
 
     def list_templates(self, project_id: str) -> list[dict[str, Any]]:
         return self._scan(TEMPLATES, project_id)
 
     def delete_template(self, project_id: str, name: str) -> dict[str, Any]:
+        # Deleted by the resolved name, not by whatever the caller addressed it with: a
+        # delete by numeric id would otherwise answer 200 and leave the template behind.
         template = self.get_template(project_id, name)
-        self.deps.store.delete(TEMPLATES, f"{project_id}/{name}")
+        self.deps.store.delete(TEMPLATES, f"{project_id}/{template['name']}")
         return self._operation(project_id, "delete", template["selfLink"], OperationScope.GLOBAL)
+
+    def _template_link(self, project_id: str, reference: str) -> str:
+        """Resolve a template reference — bare name, numeric id or URL — to its canonical link.
+
+        The group has to answer with one stable form or every plan reads as a change. A
+        reference naming another project keeps it: templates are commonly shared from one, and
+        resolving it locally would either find the wrong template or blame the wrong project.
+        """
+        owner = _project_of(reference, project_id)
+        template = self.get_template(owner, _short(reference))
+        return self._link(owner, f"global/instanceTemplates/{template['name']}")
+
+    # --- instance groups ----------------------------------------------------------------
+    # The unmanaged kind, which is what a load balancer backend points at when the instances
+    # are not managed by a group manager. A manager materialises one of these too, so the
+    # ``instanceGroup`` link it advertises resolves.
+
+    def insert_instance_group(
+        self, project_id: str, zone: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        self._require_zone(zone)
+        name = _required_name(payload)
+        key = f"{project_id}/{zone}/{name}"
+        if self.deps.store.get(INSTANCE_GROUPS, key) is not None:
+            raise AlreadyExists(f"The resource 'instanceGroups/{name}' already exists")
+
+        network = as_str(payload, "network")
+        if network:
+            self._require_network(project_id, network)
+        group = self._new_instance_group(project_id, zone, name, network)
+        group["description"] = as_str(payload, "description")
+        group["namedPorts"] = as_dict_list(payload, "namedPorts")
+        self.deps.store.put(INSTANCE_GROUPS, key, group)
+        return self._operation(project_id, "insert", group["selfLink"], OperationScope.ZONAL, zone)
+
+    def _new_instance_group(
+        self, project_id: str, zone: str, name: str, network: str = ""
+    ) -> dict[str, Any]:
+        return {
+            "kind": "compute#instanceGroup",
+            # Seeded with the collection too: a manager and the group it owns share a name,
+            # and on real Compute Engine they are still two resources with two ids.
+            "id": _numeric_id(f"{project_id}/{zone}/instanceGroups/{name}"),
+            "name": name,
+            "description": "",
+            "network": (
+                self._link(project_id, f"global/networks/{_short(network)}") if network else ""
+            ),
+            "namedPorts": [],
+            "members": [],
+            "size": 0,
+            "zone": self._link(project_id, f"zones/{zone}"),
+            "creationTimestamp": self.deps.clock.now_rfc3339(),
+            "selfLink": self._link(project_id, f"zones/{zone}/instanceGroups/{name}"),
+        }
+
+    def get_instance_group(self, project_id: str, zone: str, name: str) -> dict[str, Any]:
+        group = self.deps.store.get(INSTANCE_GROUPS, f"{project_id}/{zone}/{name}")
+        if group is None:
+            raise NotFound(f"The resource 'zones/{zone}/instanceGroups/{name}' was not found")
+        return group
+
+    def list_instance_groups(self, project_id: str, zone: str) -> list[dict[str, Any]]:
+        return [item for _, item in self.deps.store.scan(INSTANCE_GROUPS, f"{project_id}/{zone}/")]
+
+    def list_instance_group_instances(
+        self, project_id: str, zone: str, name: str
+    ) -> list[dict[str, Any]]:
+        group = self.get_instance_group(project_id, zone, name)
+        return [{"instance": member, "status": "RUNNING"} for member in group["members"]]
+
+    def set_instance_group_members(
+        self, project_id: str, zone: str, name: str, payload: dict[str, Any], attach: bool
+    ) -> dict[str, Any]:
+        """``addInstances`` and ``removeInstances`` — the same edit in both directions."""
+        group = self.get_instance_group(project_id, zone, name)
+        named = {
+            self.get_instance(project_id, zone, _short(as_str(entry, "instance")))["selfLink"]
+            for entry in as_dict_list(payload, "instances")
+        }
+        members = set(group["members"])
+        group["members"] = sorted(members | named if attach else members - named)
+        group["size"] = len(group["members"])
+        self.deps.store.put(INSTANCE_GROUPS, f"{project_id}/{zone}/{name}", group)
+        return self._operation(
+            project_id,
+            "addInstances" if attach else "removeInstances",
+            group["selfLink"],
+            OperationScope.ZONAL,
+            zone,
+        )
+
+    def set_instance_group_named_ports(
+        self, project_id: str, zone: str, name: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        group = self.get_instance_group(project_id, zone, name)
+        group["namedPorts"] = as_dict_list(payload, "namedPorts")
+        self.deps.store.put(INSTANCE_GROUPS, f"{project_id}/{zone}/{name}", group)
+        return self._operation(
+            project_id, "setNamedPorts", group["selfLink"], OperationScope.ZONAL, zone
+        )
+
+    def delete_instance_group(self, project_id: str, zone: str, name: str) -> dict[str, Any]:
+        group = self.get_instance_group(project_id, zone, name)
+        self.deps.store.delete(INSTANCE_GROUPS, f"{project_id}/{zone}/{name}")
+        return self._operation(project_id, "delete", group["selfLink"], OperationScope.ZONAL, zone)
 
     def insert_instance_group_manager(
         self, project_id: str, zone: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
         self._require_zone(zone)
         name = _required_name(payload)
-        self.get_template(project_id, _short(as_str(payload, "instanceTemplate")))
         key = f"{project_id}/{zone}/{name}"
         if self.deps.store.get(INSTANCE_GROUP_MANAGERS, key) is not None:
             raise AlreadyExists(f"The resource 'instanceGroupManagers/{name}' already exists")
+        # The manager is about to create an instance group under this name. Refusing here is
+        # what stops it silently taking over — and destroying, on delete — an unmanaged group
+        # somebody else owns.
+        if self.deps.store.get(INSTANCE_GROUPS, key) is not None:
+            raise AlreadyExists(f"The resource 'instanceGroups/{name}' already exists")
+
+        versions = [
+            {
+                "name": as_str(version, "name"),
+                "instanceTemplate": self._template_link(
+                    project_id, as_str(version, "instanceTemplate")
+                ),
+            }
+            for version in as_dict_list(payload, "versions")
+        ]
+        # ``instanceTemplate`` and ``versions`` are alternatives: Terraform sends the latter,
+        # gcloud the former, and the API answers with both whichever way it was asked.
+        if payload.get("instanceTemplate"):
+            template_link = self._template_link(project_id, as_str(payload, "instanceTemplate"))
+        elif versions:
+            template_link = versions[0]["instanceTemplate"]
+        else:
+            raise InvalidArgument("Field 'instanceTemplate' or 'versions' is required.")
+        # A manager owns an instance group of the same name, and that is what a load-balancer
+        # backend points at — so the group is materialised here rather than merely named.
+        group = self._new_instance_group(project_id, zone, name)
+        group["size"] = as_int(payload, "targetSize")
+        group["namedPorts"] = as_dict_list(payload, "namedPorts")
+        self.deps.store.put(INSTANCE_GROUPS, key, group)
 
         manager = {
             "kind": "compute#instanceGroupManager",
             "id": _numeric_id(key),
             "name": name,
             "baseInstanceName": as_str(payload, "baseInstanceName", name),
-            "instanceTemplate": self._link(
-                project_id,
-                f"global/instanceTemplates/{_short(as_str(payload, 'instanceTemplate'))}",
-            ),
+            "instanceTemplate": template_link,
+            "instanceGroup": group["selfLink"],
+            "namedPorts": group["namedPorts"],
+            "versions": versions or [{"name": "", "instanceTemplate": template_link}],
             "targetSize": as_int(payload, "targetSize"),
+            "listManagedInstancesResults": as_str(
+                payload, "listManagedInstancesResults", "PAGELESS"
+            ),
+            "fingerprint": self.deps.ids.next_id()[:11],
             "zone": self._link(project_id, f"zones/{zone}"),
             "creationTimestamp": self.deps.clock.now_rfc3339(),
             "selfLink": self._link(project_id, f"zones/{zone}/instanceGroupManagers/{name}"),
@@ -813,6 +1001,9 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
         manager = self.get_instance_group_manager(project_id, zone, name)
         manager["targetSize"] = size
         self.deps.store.put(INSTANCE_GROUP_MANAGERS, f"{project_id}/{zone}/{name}", manager)
+        group = self.get_instance_group(project_id, zone, name)
+        group["size"] = size
+        self.deps.store.put(INSTANCE_GROUPS, f"{project_id}/{zone}/{name}", group)
         return self._operation(
             project_id, "resize", manager["selfLink"], OperationScope.ZONAL, zone
         )
@@ -822,6 +1013,7 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
     ) -> dict[str, Any]:
         manager = self.get_instance_group_manager(project_id, zone, name)
         self.deps.store.delete(INSTANCE_GROUP_MANAGERS, f"{project_id}/{zone}/{name}")
+        self.deps.store.delete(INSTANCE_GROUPS, f"{project_id}/{zone}/{name}")
         return self._operation(
             project_id, "delete", manager["selfLink"], OperationScope.ZONAL, zone
         )
@@ -954,6 +1146,20 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
             ),
         }
 
+    def _resolve_source_image(self, project_id: str, reference: str) -> str:
+        """Resolve an image family to the image it points at, as Compute Engine does.
+
+        A disk created from ``…/global/images/family/debian-12`` reports the concrete image
+        the family resolved to, never the family path. The Terraform provider compares the
+        answer against the ``debian-cloud/debian-12`` in the configuration, and only the
+        resolved form matches — the family path reads as a change forcing replacement.
+        """
+        if "/family/" not in reference:
+            return reference
+        return self.get_image_from_family(_project_of(reference, project_id), _short(reference))[
+            "selfLink"
+        ]
+
     def _create_disk(
         self, project_id: str, zone: str, payload: dict[str, Any], name: str
     ) -> dict[str, Any]:
@@ -976,7 +1182,7 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
             "type": self._link(project_id, f"zones/{zone}/diskTypes/{disk_type_name}"),
             "zone": self._link(project_id, f"zones/{zone}"),
             "status": "READY",
-            "sourceImage": as_str(payload, "sourceImage"),
+            "sourceImage": self._resolve_source_image(project_id, as_str(payload, "sourceImage")),
             "labels": as_dict(payload, "labels"),
             "users": [],
             "creationTimestamp": self.deps.clock.now_rfc3339(),
@@ -1147,7 +1353,13 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
         target_link: str,
         scope: OperationScope,
         location: str = "",
+        target_id: str = "",
     ) -> dict[str, Any]:
+        """``target_id`` is the created resource's own id where a caller knows it.
+
+        Compute Engine answers with the resource id, and the provider reads instance templates
+        back by exactly that number rather than by the name it sent.
+        """
         name = self.deps.ids.next_id("operation-")
         target = OperationTarget(
             scope=scope,
@@ -1155,7 +1367,7 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
             project_id=project_id,
             operation_type=operation_type,
             target_link=target_link,
-            target_id=_numeric_id(target_link),
+            target_id=target_id or _numeric_id(target_link),
         )
         collection = target.collection_path
         operation = compute_operation(
@@ -1180,6 +1392,16 @@ def _required_name(payload: dict[str, Any]) -> str:
 
 def _generated_disk_name(instance_name: str, index: int) -> str:
     return instance_name if index == 0 else f"{instance_name}-disk-{index}"
+
+
+def _project_of(reference: str, fallback: str) -> str:
+    """The project a cross-project resource URL names — public images live in their own."""
+    segments = reference.strip("/").split("/")
+    if "projects" in segments:
+        index = segments.index("projects")
+        if index + 1 < len(segments):
+            return segments[index + 1]
+    return fallback
 
 
 def _first_host(cidr: str) -> str:
