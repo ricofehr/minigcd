@@ -208,6 +208,129 @@ class TestS3nsRestrictions:
         )
         assert response.json()["error"]["details"][0]["rule"] == "sql-data-cache"
 
+    def test_private_services_access_is_not_available(self, client):
+        """The configuration every Google Cloud tutorial writes for a private IP. It is
+        accepted by the API surface right up to the peering that does not exist here."""
+        response = client.post(
+            f"{BASE}/instances",
+            json={
+                "name": "db-psa",
+                "settings": {
+                    "ipConfiguration": {
+                        "ipv4Enabled": False,
+                        "privateNetwork": f"projects/{PROJECT}/global/networks/vpc-main",
+                    }
+                },
+            },
+        )
+        assert response.status_code == 400
+        assert response.json()["error"]["details"][0]["rule"] == "sql-networking"
+        assert "Private Service Connect" in response.json()["error"]["message"]
+
+    def test_private_services_access_is_refused_on_patch_too(self, client, instance):
+        """The rule lives in the settings builder, which both write routes go through."""
+        response = client.patch(
+            f"{BASE}/instances/{instance}",
+            json={"settings": {"ipConfiguration": {"privateNetwork": "vpc-main"}}},
+        )
+        assert response.status_code == 400
+        assert response.json()["error"]["details"][0]["rule"] == "sql-networking"
+
+    def test_private_services_access_only_warns_in_warn_mode(self, lenient_client):
+        """`warn` asks for a permissive GCP emulator, so the field round-trips untouched."""
+        response = lenient_client.post(
+            f"{BASE}/instances",
+            json={
+                "name": "db-warn",
+                "settings": {
+                    "ipConfiguration": {"ipv4Enabled": False, "privateNetwork": "vpc-main"}
+                },
+            },
+        )
+        assert response.status_code == 200
+        body = lenient_client.get(f"{BASE}/instances/db-warn").json()
+        assert body["settings"]["ipConfiguration"]["privateNetwork"] == "vpc-main"
+
+    def test_an_allocated_ip_range_is_not_available(self, client):
+        """The range exists to be peered, and there is no peering here."""
+        response = client.post(
+            f"{BASE}/instances",
+            json={
+                "name": "db-range",
+                "settings": {"ipConfiguration": {"allocatedIpRange": "google-managed-services"}},
+            },
+        )
+        assert response.status_code == 400
+        assert response.json()["error"]["details"][0]["rule"] == "sql-networking"
+
+    def test_private_path_for_google_services_is_not_available(self, client):
+        response = client.post(
+            f"{BASE}/instances",
+            json={
+                "name": "db-pp",
+                "settings": {"ipConfiguration": {"enablePrivatePathForGoogleCloudServices": True}},
+            },
+        )
+        assert response.status_code == 400
+        assert response.json()["error"]["details"][0]["rule"] == "sql-networking"
+
+    def test_psc_service_automation_is_not_available(self, client):
+        response = client.post(
+            f"{BASE}/instances",
+            json={
+                "name": "db-auto",
+                "settings": {
+                    "ipConfiguration": {
+                        "ipv4Enabled": False,
+                        "pscConfig": {
+                            "pscEnabled": True,
+                            "pscAutoConnections": [{"consumerNetwork": "vpc-main"}],
+                        },
+                    }
+                },
+            },
+        )
+        assert response.status_code == 400
+        assert response.json()["error"]["details"][0]["rule"] == "sql-networking"
+
+    def test_psc_with_a_public_ip_is_refused(self, client):
+        """Where the fix for privateNetwork goes wrong: drop it, add pscConfig, and the
+        instance keeps the public IP ipv4Enabled defaults to — private-looking, world-facing."""
+        response = client.post(
+            f"{BASE}/instances",
+            json={
+                "name": "db-both",
+                "settings": {"ipConfiguration": {"pscConfig": {"pscEnabled": True}}},
+            },
+        )
+        assert response.status_code == 400
+        assert response.json()["error"]["details"][0]["rule"] == "sql-networking"
+        assert "ipv4Enabled" in response.json()["error"]["message"]
+
+    def test_private_service_connect_is_the_supported_way(self, client):
+        response = client.post(
+            f"{BASE}/instances",
+            json={
+                "name": "db-psc",
+                "settings": {
+                    "ipConfiguration": {
+                        "ipv4Enabled": False,
+                        "pscConfig": {
+                            "pscEnabled": True,
+                            "allowedConsumerProjects": [PROJECT],
+                        },
+                    }
+                },
+            },
+        )
+        assert response.status_code == 200
+
+        body = client.get(f"{BASE}/instances/db-psc").json()
+        assert body["settings"]["ipConfiguration"]["pscConfig"]["pscEnabled"] is True
+        assert body["pscServiceAttachmentLink"].endswith("/serviceAttachments/db-psc-psc")
+        # No public IP either, so the instance has no addresses at all.
+        assert body["ipAddresses"] == []
+
     @pytest.mark.parametrize("user_type", ["CLOUD_IAM_USER", "CLOUD_IAM_GROUP"])
     def test_iam_auth_is_limited_to_service_accounts(self, client, instance, user_type):
         response = client.post(

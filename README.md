@@ -73,6 +73,7 @@ The guardrails cover the S3NS restrictions that bite in practice:
 | `sql-storage` | `PD_SSD` and `PD_HDD`; Hyperdisk Balanced only |
 | `sql-data-cache` | the Cloud SQL data cache |
 | `sql-iam-auth` | IAM database authentication for users and groups; service accounts only |
+| `sql-networking` | Cloud SQL private services access, PSC service automation, and PSC alongside a public IP; Private Service Connect only |
 | `artifact-format` | Artifact Registry formats other than Docker, Apt and Yum |
 | `artifact-mode` | remote and virtual repositories; standard only |
 | `artifact-cleanup` | Artifact Registry cleanup policies |

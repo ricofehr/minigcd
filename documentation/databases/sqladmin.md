@@ -28,8 +28,11 @@ against the real thing:
   `CLOUD_IAM_USER` and no `CLOUD_IAM_GROUP`, which follows from there being no Cloud Identity.
 - **Single region:** multi-region features and cross-region failover are unavailable, though
   multi-zone (`REGIONAL`) resiliency within `u-france-east1` is supported.
-- **Networking:** Private Service Connect is available; *private services access* is not, and
-  neither is PSC with service automation.
+- **Networking** (`sql-networking`)**:** Private Service Connect is available; *private
+  services access* is not, and neither is PSC with service automation. This is the restriction
+  most likely to catch you out, because the private-IP configuration every Google Cloud
+  tutorial writes — `ip_configuration.private_network` pointing at a VPC — is accepted by the
+  API surface right up to the peering that does not exist here.
 - **Unavailable tooling:** Database Migration Service, serverless export, Query Insights,
   maintenance notifications. Cloud SQL Studio is available but without Gemini Code Assist.
 - Managed Service for Microsoft Active Directory is unavailable.
@@ -48,8 +51,12 @@ removes it from that list again. The reference is echoed exactly as it arrived �
 would make Terraform replace the replica on every plan.
 
 An instance comes back with a real connection name
-(`docs-demo-project:u-france-east1:docs-db`), an allocated IP, a `RUNNABLE` state and a server
-CA certificate — enough for Terraform, `gcloud sql`, and any tooling that reads those fields.
+(`docs-demo-project:u-france-east1:docs-db`), a `RUNNABLE` state and a server CA certificate —
+enough for Terraform, `gcloud sql`, and any tooling that reads those fields. It gets an
+allocated IP only where a real one would: a public address when `ipv4Enabled` is true, and
+none at all on a Private Service Connect instance, which publishes a
+`pscServiceAttachmentLink` instead. Read `ipAddresses[0]` unconditionally and a PSC instance
+will hand you an index error, exactly as it would on Cloud de Confiance.
 
 **Control plane only — no database listens behind an instance.** There is no MySQL or
 PostgreSQL process, so you cannot connect, run a migration or execute a query. That is the same
@@ -75,6 +82,17 @@ resource "google_sql_database_instance" "main" {
     edition           = "ENTERPRISE_PLUS"
     availability_type = "REGIONAL"
     disk_type         = "HYPERDISK_BALANCED"
+
+    ip_configuration {
+      # Private Service Connect, not `private_network`: private services access does not
+      # exist in Cloud de Confiance, and asking for it fails with `sql-networking`.
+      ipv4_enabled = false
+
+      psc_config {
+        psc_enabled               = true
+        allowed_consumer_projects = ["s3ns:docs-demo-project"]
+      }
+    }
   }
 }
 
@@ -87,6 +105,15 @@ resource "google_sql_database" "app" {
 `database_version = "SQLSERVER_2019_STANDARD"` fails with `sql-engine`,
 `tier = "db-n1-standard-1"` with `sql-tier` — and the tier error lists the six legal values, so
 the fix is in the message.
+
+> **The block above publishes the instance; it does not connect anything to it.** A Private
+> Service Connect instance is reachable once a *consumer* endpoint exists — an internal
+> address and a forwarding rule in the client's VPC, targeting the instance's
+> `psc_service_attachment_link`. Until then `psc_enabled = true` means the instance is
+> offering a service attachment that nothing has attached to. minis3ns will not tell you: it
+> has no data plane, so an instance with no consumer endpoint looks exactly like one with a
+> working endpoint. This is the half of the migration away from `private_network` that is easy
+> to leave out, because everything applies cleanly without it.
 
 > **Endpoint shape.** The provider bundles two Cloud SQL clients that disagree about what
 > `sql_custom_endpoint` contains — one appends `sql/v1beta4/` itself, the other appends only
