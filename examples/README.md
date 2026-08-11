@@ -90,12 +90,13 @@ GCP emulator.
 | KMS `SOFTWARE` protection level | Cloud HSM and external key management are both absent (`kms-protection-level`) |
 | Artifact Registry standard Docker repository | remote and virtual repositories, other formats, and cleanup policies are all refused (`artifact-mode`, `artifact-format`, `artifact-cleanup`) |
 | `s3ns:`-prefixed project id, `u-france-east1` | the universe prefix and the single region (`project-prefix`, `single-region`) |
-| Cloud SQL reached over **Private Service Connect**, not `private_network` | *private services access* — the VPC-peering model every Google Cloud tutorial uses for a private IP — does not exist in Cloud de Confiance, and neither does PSC with service automation |
+| Cloud SQL reached over **Private Service Connect**, not `private_network` | *private services access* — the VPC-peering model every Google Cloud tutorial uses for a private IP — does not exist in Cloud de Confiance, and neither does PSC with service automation (`sql-networking`) |
 
-That last row is the one worth pausing on: it is not a guardrail the emulator enforces, it is a
-restriction documented on the Cloud SQL differences page. A configuration copied from Google
-Cloud sets `private_network` and applies cleanly here, then fails on real Cloud de Confiance —
-which is exactly the class of mistake this project exists to catch, and does not yet.
+That last row is the one worth pausing on. Writing these examples is what found it: the first
+draft of both used `private_network`, the emulator accepted it, and only the Cloud SQL
+differences page said otherwise. The `sql-networking` rule now refuses it — so a configuration
+copied from a Google Cloud tutorial fails here, at development time, with a message naming
+Private Service Connect, instead of failing at deploy time against real Cloud de Confiance.
 
 ## The security posture, deliberately
 

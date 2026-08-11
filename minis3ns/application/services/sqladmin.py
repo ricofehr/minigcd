@@ -418,8 +418,19 @@ class CloudSqlService:
         )
         self._check_availability(as_str(requested, "availabilityType", "ZONAL"))
 
-        backup = as_dict(requested, "backupConfiguration")
         ip_config = as_dict(requested, "ipConfiguration")
+        psc_config = as_dict(ip_config, "pscConfig")
+        ipv4_enabled = as_bool(ip_config, "ipv4Enabled", True)
+        psc_enabled = as_bool(psc_config, "pscEnabled")
+        self.deps.parity.check_sql_private_network(as_str(ip_config, "privateNetwork"))
+        self.deps.parity.check_sql_allocated_ip_range(as_str(ip_config, "allocatedIpRange"))
+        self.deps.parity.check_sql_private_path(
+            as_bool(ip_config, "enablePrivatePathForGoogleCloudServices")
+        )
+        self.deps.parity.check_psc_automation(psc_config.get("pscAutoConnections"))
+        self.deps.parity.check_psc_public_ip(psc_enabled, ipv4_enabled)
+
+        backup = as_dict(requested, "backupConfiguration")
         settings = {
             "kind": "sql#settings",
             "tier": tier,
@@ -452,14 +463,18 @@ class CloudSqlService:
                 },
             },
             "ipConfiguration": {
-                "ipv4Enabled": as_bool(ip_config, "ipv4Enabled", True),
+                "ipv4Enabled": ipv4_enabled,
+                # Echoed as sent. The `sql-networking` rule refuses it in strict mode; in warn
+                # and off mode the caller has asked for Google Cloud behaviour, and a field
+                # blanked behind their back would be a second surprise on top of the first.
                 "privateNetwork": as_str(ip_config, "privateNetwork"),
                 "requireSsl": as_bool(ip_config, "requireSsl"),
                 "sslMode": as_str(ip_config, "sslMode", "ALLOW_UNENCRYPTED_AND_ENCRYPTED"),
                 "authorizedNetworks": ip_config.get("authorizedNetworks", []),
-                # Private services access does not exist here; Private Service Connect does.
-                "enablePrivatePathForGoogleCloudServices": False,
-                **_psc_config(as_dict(ip_config, "pscConfig")),
+                "enablePrivatePathForGoogleCloudServices": as_bool(
+                    ip_config, "enablePrivatePathForGoogleCloudServices"
+                ),
+                **_psc_config(psc_config),
             },
             "locationPreference": {
                 "kind": "sql#locationPreference",

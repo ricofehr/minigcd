@@ -382,6 +382,70 @@ class ParityRules:
             "The Cloud SQL data cache is not available in Cloud de Confiance.",
         )
 
+    # Private connectivity for Cloud SQL is Private Service Connect, and only that. This is
+    # the S3NS restriction most likely to be missed, because the configuration every Google
+    # Cloud tutorial writes — a private IP peered through private services access — is
+    # accepted by the API surface right up to the point where the peering turns out not to
+    # exist. Four checks share the rule id, as the two Cloud KMS ones do.
+
+    def check_sql_private_network(self, network: str | None) -> None:
+        if not network:
+            return
+        self._violation(
+            "sql-networking",
+            "Private services access is not available in Cloud de Confiance, so "
+            "'ipConfiguration.privateNetwork' cannot be used. Reach a private instance over "
+            "Private Service Connect instead: set 'ipConfiguration.pscConfig' with "
+            "'pscEnabled: true', leave 'ipv4Enabled' false, and create the endpoint in the "
+            "consumer project.",
+        )
+
+    def check_sql_allocated_ip_range(self, allocated_range: str | None) -> None:
+        """The range reserved for the peering, so it has nothing to name here."""
+        if not allocated_range:
+            return
+        self._violation(
+            "sql-networking",
+            "'ipConfiguration.allocatedIpRange' only applies to private services access, "
+            "which is not available in Cloud de Confiance. Private Service Connect needs no "
+            "reserved range; remove it and use 'ipConfiguration.pscConfig'.",
+        )
+
+    def check_sql_private_path(self, enabled: bool) -> None:
+        if not enabled:
+            return
+        self._violation(
+            "sql-networking",
+            "Private path for Google Cloud services rides on private services access, which "
+            "is not available in Cloud de Confiance. Other services reach this instance "
+            "through a Private Service Connect endpoint like any other consumer.",
+        )
+
+    def check_psc_automation(self, connections: list | None) -> None:
+        if not connections:
+            return
+        self._violation(
+            "sql-networking",
+            "Private Service Connect with service automation is not available in Cloud de "
+            "Confiance; create the endpoint in the consumer project yourself, targeting the "
+            "instance's 'pscServiceAttachmentLink'.",
+        )
+
+    def check_psc_public_ip(self, psc_enabled: bool, ipv4_enabled: bool) -> None:
+        """A public IP defeats the point, and Cloud SQL refuses the combination anyway.
+
+        Worth its own check because it is where the fix for the rule above goes wrong: drop
+        ``privateNetwork``, add ``pscConfig``, and the instance keeps the public IP that
+        ``ipv4Enabled`` defaults to — reading as private while being reachable from anywhere.
+        """
+        if not (psc_enabled and ipv4_enabled):
+            return
+        self._violation(
+            "sql-networking",
+            "A Private Service Connect instance cannot also have a public IP. Set "
+            "'ipConfiguration.ipv4Enabled' to false.",
+        )
+
     # --- Artifact Registry --------------------------------------------------------------
 
     def check_repository_format(self, repository_format: str | None) -> None:
