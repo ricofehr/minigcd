@@ -78,6 +78,15 @@ class ServiceDescriptor:
     terraform_endpoint: str | None = None
     """Name of the ``*_custom_endpoint`` provider argument, when the provider has one."""
 
+    terraform_endpoint_aliases: tuple[str, ...] = ()
+    """Further provider arguments that reach the same API.
+
+    One endpoint can back several arguments, and setting only the obvious one silently does
+    nothing. ``google_iam_workforce_pool`` reads ``iam_workforce_pool_custom_endpoint`` and
+    ``google_iam_workload_identity_pool`` reads ``iam_beta_custom_endpoint``; neither responds
+    to ``iam_custom_endpoint``, so both requests go to the real host instead.
+    """
+
     terraform_endpoint_has_version: bool = True
     """Whether the provider expects the version in that endpoint.
 
@@ -180,7 +189,15 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
         "Identity and Access Management",
         category="Access and resource management",
         availability=E,
+        native_patterns=(
+            "/v1/locations/*/workforcePools",
+            "/v1/projects/*/locations/*/workloadIdentityPools",
+        ),
         terraform_endpoint="iam_custom_endpoint",
+        terraform_endpoint_aliases=(
+            "iam_workforce_pool_custom_endpoint",
+            "iam_beta_custom_endpoint",
+        ),
         gcloud_override="iam",
     ),
     _svc(

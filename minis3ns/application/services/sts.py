@@ -3,16 +3,29 @@
 S3NS has no Cloud Identity, so federation is the documented way in. The emulator accepts any
 subject token and returns an opaque access token: it is a development tool, not an
 authorization boundary, and the README says so.
+
+What it *does* check is the **audience**, when the audience names a pool. A typo in the
+audience — the string that `gcloud iam workforce-pools create-login-config` bakes into a login
+config, and that every workload credential file carries — otherwise fails at the far end of a
+real deployment with nothing local to catch it. See
+:meth:`~minis3ns.application.services.federation.FederationMixin.resolve_audience`.
 """
 
 from __future__ import annotations
 
 import base64
 import json
-from typing import Any
+from typing import Any, Protocol
 
 from ...domain.errors import InvalidArgument
 from .base import ServiceDeps
+
+
+class AudienceResolver(Protocol):
+    """The one thing STS needs from the federation service."""
+
+    def resolve_audience(self, audience: str) -> dict[str, Any] | None: ...
+
 
 TOKEN_EXCHANGE_GRANT = "urn:ietf:params:oauth:grant-type:token-exchange"
 JWT_BEARER_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer"
@@ -25,12 +38,16 @@ TOKEN_LIFETIME_SECONDS = 3600
 
 
 class StsService:
-    def __init__(self, deps: ServiceDeps):
+    def __init__(self, deps: ServiceDeps, federation: AudienceResolver | None = None):
         self.deps = deps
+        self.federation = federation
+        """Resolves an audience to a pool. Injected rather than imported, so this service still
+        depends only on a port — and so a caller that has no federation configured can omit
+        it."""
 
     def exchange_token(self, payload: dict[str, Any]) -> dict[str, Any]:
         grant_type = payload.get("grantType") or payload.get("grant_type")
-        if grant_type not in SUPPORTED_GRANTS:
+        if not isinstance(grant_type, str) or grant_type not in SUPPORTED_GRANTS:
             raise InvalidArgument(
                 f"Unsupported grant type {grant_type!r}; expected one of "
                 f"{', '.join(sorted(SUPPORTED_GRANTS))}."
@@ -38,6 +55,10 @@ class StsService:
         if grant_type == JWT_BEARER_GRANT:
             return self.issue_oauth2_token()
         audience = payload.get("audience") or payload.get("subjectTokenType", "")
+        if self.federation is not None:
+            # Returns None when the audience is not a pool reference, which leaves every
+            # caller using a placeholder audience working exactly as before.
+            self.federation.resolve_audience(str(audience))
         claims = {
             "aud": audience,
             "universe": self.deps.universe.api_domain,

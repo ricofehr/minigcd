@@ -5,9 +5,11 @@
 
 ## What it is
 
-IAM manages the principals that are not humans — service accounts and their keys — and the
-custom roles that grant permissions. Human identities do not live here on Cloud de Confiance;
-they arrive through federation.
+IAM manages the principals that are not humans — service accounts and their keys — the custom
+roles that grant permissions, and the **identity federation pools and providers** that let
+human and external-workload identities in at all. Human identities do not live here on Cloud
+de Confiance; they arrive through federation, and this is where that federation is configured.
+The token exchange itself is [STS](sts.md).
 
 ## On Cloud de Confiance
 
@@ -19,6 +21,13 @@ they arrive through federation.
   identity provider through Workforce Identity Federation; workloads authenticate through
   Workload Identity Federation. A `user:` or `group:` member in a policy refers to a federated
   principal, not a Google account.
+- **A workforce pool provider must map `google.posix_username`** (`federation-posix-username`).
+  The mapping is optional on Google Cloud; here a federated user cannot SSH to a VM without
+  it, and nothing tells you until someone tries.
+- **Federation is yours to build.** S3NS hands over an empty organization and a temporary
+  bootstrap ID holding Organization Administrator and nothing else; you grant it
+  `IAM Workforce Pool Admin`, create the pool, add your IdP and configure the mapping. See
+  [STS](sts.md) for the sequence.
 - **Single region**, so there is no regional replication of policies to reason about.
 
 Source: <https://documentation.s3ns.fr/iam/docs/tpc-differences>
@@ -39,6 +48,23 @@ Custom roles exist at project scope (`projects/*/roles`); the organization-scope
 not implemented. IAM policies for other services are held
 by those services through a shared mixin, so `setIamPolicy` on a bucket, a key ring or a
 repository all behave the same way.
+
+**Federation** is full CRUD on all four families — workforce pools and their providers at
+`locations/global/workforcePools`, workload identity pools and their providers at
+`projects/{p}/locations/global/workloadIdentityPools` — with the soft delete and `undelete`
+the real API has on both pools and providers. `google.subject` is required (as it is on
+Google Cloud), and a workforce provider without `google.posix_username` is refused. An OIDC
+`clientSecret` is reduced to a thumbprint rather than echoed.
+
+Ids follow the real API's rules rather than the looser generic one, because the difference
+only surfaces at apply time against S3NS: a workforce pool id is 6–63 characters, a workload
+pool or provider id 4–32, lowercase letters, digits and inner hyphens only, and the `gcp-`
+prefix is reserved. [STS](sts.md) resolves an
+exchange audience against these pools, so a typo'd audience fails locally.
+
+Not implemented: provider keys, pool subjects, namespaces and managed identities,
+`setAttestationRules`, SCIM tenants, and the OIDC web-SSO login flow — the last needs a real
+identity provider and a browser.
 
 **The emulator never verifies a token and never checks authorization.** Keys are unverifiable,
 `testIamPermissions` answers yes to every permission asked, and a policy is stored and returned
@@ -74,7 +100,14 @@ tell you that a binding is missing.
 >
 > IAM *bindings* on other services (`google_storage_bucket_iam_member`,
 > `google_kms_crypto_key_iam_member`, and the rest) are generated resources that call those
-> services' own endpoints, so they work normally.
+> services' own endpoints, so they work normally. So do the federation resources below —
+> but through different arguments.
+
+> **One API, three endpoint arguments.** `google_iam_workforce_pool` and its provider read
+> `iam_workforce_pool_custom_endpoint`; `google_iam_workload_identity_pool` and its provider
+> read `iam_beta_custom_endpoint`. **Neither responds to `iam_custom_endpoint`** — set only
+> that one and both go to the real `iam.s3nsapis.fr` instead. `minis3ns tf-provider` emits
+> all three, pointing at the same `/iam/v1/` root.
 
 ### Validate against minis3ns
 

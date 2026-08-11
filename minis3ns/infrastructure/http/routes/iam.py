@@ -9,6 +9,7 @@ from starlette.responses import Response
 
 from ..envelope import json_response
 from ..router import Router, read_json
+from . import federation
 
 if TYPE_CHECKING:
     from ....context import Context
@@ -111,6 +112,10 @@ def _iam_router(context: "Context") -> Router:
         return json_response(
             service.delete_role(f"projects/{params['project']}/roles/{params['role']}")
         )
+
+    # Workforce and workload identity federation are IAM resources too; they register onto
+    # this router from their own module to keep both files readable.
+    federation.register(router, context)
 
     return router
 

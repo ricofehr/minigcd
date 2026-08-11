@@ -156,6 +156,15 @@ class TestCatalogCompletionRules:
             STRICT.check_repository_mode("REMOTE_REPOSITORY")
         assert raised.value.rule == "artifact-mode"
 
+    def test_a_workforce_provider_must_map_posix_username(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_workforce_attribute_mapping({"google.subject": "assertion.sub"})
+        assert raised.value.rule == "federation-posix-username"
+        assert "SSH" in raised.value.message
+        STRICT.check_workforce_attribute_mapping(
+            {"google.subject": "assertion.sub", "google.posix_username": "x"}
+        )
+
     def test_public_dns_zones_are_refused(self):
         with pytest.raises(S3nsUnsupported) as raised:
             STRICT.check_zone_visibility("public")
@@ -263,6 +272,7 @@ class TestCatalogCompletionRules:
             ("check_zone_visibility", "public"),
             ("check_network_tier", "STANDARD"),
             ("check_interconnect_type", "PARTNER"),
+            ("check_workforce_attribute_mapping", {"google.subject": "assertion.sub"}),
         ],
     )
     def test_warn_mode_downgrades_every_new_rule(self, caplog, method, argument):

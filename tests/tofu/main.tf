@@ -218,3 +218,58 @@ resource "google_compute_router_nat" "nat" {
   nat_ip_allocate_option             = "AUTO_ONLY"
   source_subnetwork_ip_ranges_to_nat = "ALL_SUBNETWORKS_ALL_IP_RANGES"
 }
+
+# --- Identity federation --------------------------------------------------------------------
+# The only way into Cloud de Confiance: S3NS hands over an empty organization and a bootstrap
+# ID, and the client builds this. The google.posix_username mapping is optional on Google Cloud
+# and required here, so a provider without it fails the apply with `federation-posix-username`.
+
+resource "google_iam_workforce_pool" "corp" {
+  workforce_pool_id = "tf-corp"
+  parent            = "organizations/123456789"
+  location          = "global"
+  display_name      = "Corporate identities"
+}
+
+resource "google_iam_workforce_pool_provider" "okta" {
+  workforce_pool_id = google_iam_workforce_pool.corp.workforce_pool_id
+  location          = google_iam_workforce_pool.corp.location
+  provider_id       = "tf-okta"
+  display_name      = "Okta"
+
+  attribute_mapping = {
+    "google.subject"        = "assertion.sub"
+    "google.posix_username" = "assertion.sub.split('@')[0]"
+  }
+
+  oidc {
+    issuer_uri = "https://example.okta.com"
+    client_id  = "minis3ns"
+
+    # The secret is INPUT_ONLY upstream: the API returns only a thumbprint. Covered here
+    # because a response carrying plainText and no thumbprint panics the provider mid-apply.
+    client_secret {
+      value {
+        plain_text = "not-a-real-secret"
+      }
+    }
+  }
+}
+
+resource "google_iam_workload_identity_pool" "ci" {
+  workload_identity_pool_id = "tf-ci"
+  display_name              = "CI workloads"
+}
+
+resource "google_iam_workload_identity_pool_provider" "github" {
+  workload_identity_pool_id          = google_iam_workload_identity_pool.ci.workload_identity_pool_id
+  workload_identity_pool_provider_id = "tf-github"
+
+  attribute_mapping = {
+    "google.subject" = "assertion.sub"
+  }
+
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
+}

@@ -9,6 +9,7 @@ from typing import Any
 from ...domain.errors import AlreadyExists, InvalidArgument, NotFound
 from ...domain.names import validate_resource_id
 from .base import IamPolicyMixin, ServiceDeps
+from .federation import FederationMixin
 
 SERVICE_ACCOUNTS = "service_accounts"
 SERVICE_ACCOUNT_KEYS = "service_account_keys"
@@ -17,7 +18,7 @@ ROLES = "custom_roles"
 TOKEN_LIFETIME_SECONDS = 3600
 
 
-class IamService(IamPolicyMixin):
+class IamService(IamPolicyMixin, FederationMixin):
     def __init__(self, deps: ServiceDeps):
         self.deps = deps
 

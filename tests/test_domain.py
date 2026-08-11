@@ -115,6 +115,8 @@ class TestNativePathRouting:
     @pytest.mark.parametrize(
         ("path", "expected_key"),
         [
+            ("/v1/locations/global/workforcePools/corp/providers/okta", "iam"),
+            ("/v1/projects/p/locations/global/workloadIdentityPools/ci", "iam"),
             ("/v1/projects/p/locations/l/keyRings/r/cryptoKeys/k", "cloudkms"),
             ("/v1/projects/p/locations/l/repositories/repo", "artifactregistry"),
             ("/v1/projects/p/locations/l/namespaces/ns/services/s", "servicedirectory"),
