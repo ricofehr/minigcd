@@ -325,6 +325,24 @@ descriptor plus a use-case module.
 Requests are dispatched by **`Host` header** first (transparent mode), then by **URL path**
 (override mode) — unlike an AWS emulator, there is no signed credential scope to read.
 
+## Examples
+
+[`examples/`](examples/README.md) holds two complete three-tier applications, written as
+Terraform modules and applied against a local emulator by one script:
+
+```bash
+./examples/run.sh            # small: one C3 VM, an HTTP load balancer, one Cloud SQL — 31 resources
+./examples/run.sh large      # 3-VM scale set, HTTPS + Cloud Armor, Cloud SQL with a read
+                             # replica, GKE Autopilot, Pub/Sub between them — 61 resources
+```
+
+Both are hardened rather than minimal — no public addresses on any workload, deny-by-default
+firewalls in both directions, one least-privilege service account per tier, customer-managed
+keys, IAM database authentication with no stored password — and both end with
+`plan -detailed-exitcode`, so a deployment that would drift fails the run.
+
+`examples/README.md` maps every choice in them onto the S3NS restriction that forced it.
+
 ## Development
 
 ```bash
@@ -391,6 +409,16 @@ client library or `curl` for them, and see the service page in
 - **Service Directory.** Its resources exist only in the `google-beta` provider, which has no
   `service_directory_custom_endpoint` in the GA one — so `minis3ns tf-provider` does not emit
   that argument.
+
+Two more, which shape a configuration rather than blocking one:
+
+- **Cloud Armor on a regional load balancer needs provider `~> 7.0`.** `security_policy` on
+  `google_compute_region_backend_service` does not exist in 6.x, and the global backend
+  service that does have it is refused by the `load-balancer-scope` rule. `tests/tofu/` pins
+  `~> 6.0`; [`examples/`](examples/README.md) pins `~> 7.0` for exactly this reason.
+- **No autoscaler.** `google_compute_autoscaler` has no collection to talk to — a managed
+  instance group runs at a fixed size. Cloud de Confiance sells no cost-saving provisioning
+  model to scale into anyway.
 
 ## Security
 

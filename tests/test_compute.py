@@ -140,6 +140,43 @@ class TestNetworks:
         assert len(body["subnetworks"]) == 1
         assert body["subnetworks"][0].endswith(f"/subnetworks/{subnetwork}")
 
+    def test_subnetwork_keeps_its_flow_logs(self, client, network):
+        client.post(
+            f"{BASE}/regions/{REGION}/subnetworks",
+            json={
+                "name": "sub-logged",
+                "network": network,
+                "ipCidrRange": "10.11.0.0/24",
+                "logConfig": {"aggregationInterval": "INTERVAL_10_MIN", "flowSampling": 1.0},
+            },
+        )
+        body = client.get(f"{BASE}/regions/{REGION}/subnetworks/sub-logged").json()
+        assert body["logConfig"]["aggregationInterval"] == "INTERVAL_10_MIN"
+        assert body["logConfig"]["flowSampling"] == 1.0
+        # Defaulted rather than omitted: an omission reads back as a change to apply.
+        assert body["logConfig"]["metadata"] == "INCLUDE_ALL_METADATA"
+        assert body["logConfig"]["filterExpr"] == "true"
+
+    def test_subnetwork_without_flow_logs_omits_the_block(self, client, subnetwork):
+        body = client.get(f"{BASE}/regions/{REGION}/subnetworks/{subnetwork}").json()
+        assert "logConfig" not in body
+
+    def test_proxy_only_subnetwork_keeps_its_role(self, client, network):
+        """A regional load balancer needs one of these, and the role says which is live."""
+        client.post(
+            f"{BASE}/regions/{REGION}/subnetworks",
+            json={
+                "name": "sub-proxy",
+                "network": network,
+                "ipCidrRange": "10.12.0.0/24",
+                "purpose": "REGIONAL_MANAGED_PROXY",
+                "role": "ACTIVE",
+            },
+        )
+        body = client.get(f"{BASE}/regions/{REGION}/subnetworks/sub-proxy").json()
+        assert body["purpose"] == "REGIONAL_MANAGED_PROXY"
+        assert body["role"] == "ACTIVE"
+
     def test_delete_refuses_while_a_subnetwork_exists(self, client, subnetwork):
         del subnetwork
         response = client.delete(f"{BASE}/global/networks/vpc-main")
@@ -390,6 +427,28 @@ class TestFirewallsRoutesAddresses:
         assert body["address"].count(".") == 3
         assert client.delete(f"{BASE}/regions/{REGION}/addresses/ip-1").status_code == 200
 
+    def test_boot_disk_records_the_image_a_family_resolved_to(self, client, instance):
+        """Compute Engine answers with the image, not the family, and the provider compares
+        against exactly that — the family path forces a replacement on every plan."""
+        disk = client.get(f"{BASE}/zones/{ZONE}/disks/{instance}").json()
+        assert "/family/" not in disk["sourceImage"]
+        assert disk["sourceImage"].endswith(f"/images/{machines.IMAGE_FAMILIES[0].name}")
+
+    def test_address_labels_can_be_set(self, client):
+        """The Terraform provider labels every address it creates, in a call of its own."""
+        client.post(f"{BASE}/regions/{REGION}/addresses", json={"name": "ip-2"})
+        before = client.get(f"{BASE}/regions/{REGION}/addresses/ip-2").json()
+
+        response = client.post(
+            f"{BASE}/regions/{REGION}/addresses/ip-2/setLabels",
+            json={"labels": {"tier": "web"}, "labelFingerprint": before["labelFingerprint"]},
+        )
+        assert response.status_code == 200
+
+        after = client.get(f"{BASE}/regions/{REGION}/addresses/ip-2").json()
+        assert after["labels"] == {"tier": "web"}
+        assert after["labelFingerprint"] != before["labelFingerprint"]
+
 
 class TestTemplatesAndGroups:
     @pytest.fixture
@@ -411,6 +470,19 @@ class TestTemplatesAndGroups:
         body = client.get(f"{BASE}/global/instanceTemplates/{template}").json()
         assert body["properties"]["machineType"] == "c3-standard-4"
         assert client.delete(f"{BASE}/global/instanceTemplates/{template}").status_code == 200
+
+    def test_template_is_addressable_by_numeric_id(self, client, template):
+        """The provider reads back the id the insert returned, never the name it sent."""
+        template_id = client.get(f"{BASE}/global/instanceTemplates/{template}").json()["id"]
+        by_id = client.get(f"{BASE}/global/instanceTemplates/{template_id}")
+        assert by_id.status_code == 200
+        assert by_id.json()["name"] == template
+
+    def test_template_delete_by_numeric_id_really_deletes(self, client, template):
+        """A delete that answered 200 and left the template behind blocked the next apply."""
+        template_id = client.get(f"{BASE}/global/instanceTemplates/{template}").json()["id"]
+        assert client.delete(f"{BASE}/global/instanceTemplates/{template_id}").status_code == 200
+        assert client.get(f"{BASE}/global/instanceTemplates/{template}").status_code == 404
 
     def test_template_machine_type_is_checked(self, client):
         response = client.post(
@@ -447,6 +519,104 @@ class TestTemplatesAndGroups:
             client.get(f"{BASE}/zones/{ZONE}/instanceGroupManagers/mig-1").json()["targetSize"] == 5
         )
         assert client.delete(f"{BASE}/zones/{ZONE}/instanceGroupManagers/mig-1").status_code == 200
+
+    def test_unmanaged_group_collects_instances(self, client, instance, network):
+        client.post(
+            f"{BASE}/zones/{ZONE}/instanceGroups", json={"name": "ig-1", "network": network}
+        )
+        response = client.post(
+            f"{BASE}/zones/{ZONE}/instanceGroups/ig-1/addInstances",
+            json={"instances": [{"instance": instance}]},
+        )
+        assert response.status_code == 200
+
+        body = client.get(f"{BASE}/zones/{ZONE}/instanceGroups/ig-1").json()
+        assert body["size"] == 1
+        assert body["members"][0].endswith(f"/instances/{instance}")
+
+        client.post(
+            f"{BASE}/zones/{ZONE}/instanceGroups/ig-1/removeInstances",
+            json={"instances": [{"instance": instance}]},
+        )
+        assert client.get(f"{BASE}/zones/{ZONE}/instanceGroups/ig-1").json()["size"] == 0
+        assert client.delete(f"{BASE}/zones/{ZONE}/instanceGroups/ig-1").status_code == 200
+
+    def test_unmanaged_group_named_ports(self, client, network):
+        client.post(
+            f"{BASE}/zones/{ZONE}/instanceGroups", json={"name": "ig-2", "network": network}
+        )
+        client.post(
+            f"{BASE}/zones/{ZONE}/instanceGroups/ig-2/setNamedPorts",
+            json={"namedPorts": [{"name": "http", "port": 8080}]},
+        )
+        body = client.get(f"{BASE}/zones/{ZONE}/instanceGroups/ig-2").json()
+        assert body["namedPorts"] == [{"name": "http", "port": 8080}]
+
+    def test_manager_and_its_group_are_two_resources(self, client, template):
+        """They share a name; on Compute Engine they still have ids of their own."""
+        client.post(
+            f"{BASE}/zones/{ZONE}/instanceGroupManagers",
+            json={"name": "mig-ids", "instanceTemplate": template, "targetSize": 1},
+        )
+        manager = client.get(f"{BASE}/zones/{ZONE}/instanceGroupManagers/mig-ids").json()
+        group = client.get(f"{BASE}/zones/{ZONE}/instanceGroups/mig-ids").json()
+        assert manager["id"] != group["id"]
+
+    def test_manager_refuses_to_take_over_an_unmanaged_group(self, client, template, network):
+        """The manager creates a group under its own name, so it must not adopt one silently
+        — deleting the manager would then delete a group it never owned."""
+        client.post(
+            f"{BASE}/zones/{ZONE}/instanceGroups", json={"name": "shared", "network": network}
+        )
+        response = client.post(
+            f"{BASE}/zones/{ZONE}/instanceGroupManagers",
+            json={"name": "shared", "instanceTemplate": template, "targetSize": 1},
+        )
+        assert response.status_code == 409
+        assert client.get(f"{BASE}/zones/{ZONE}/instanceGroups/shared").status_code == 200
+
+    def test_manager_owns_an_instance_group_of_its_own(self, client, template):
+        """The link the manager advertises has to resolve, or a backend points at nothing."""
+        client.post(
+            f"{BASE}/zones/{ZONE}/instanceGroupManagers",
+            json={"name": "mig-owned", "instanceTemplate": template, "targetSize": 3},
+        )
+        group = client.get(f"{BASE}/zones/{ZONE}/instanceGroups/mig-owned")
+        assert group.status_code == 200
+        assert group.json()["size"] == 3
+
+        client.delete(f"{BASE}/zones/{ZONE}/instanceGroupManagers/mig-owned")
+        assert client.get(f"{BASE}/zones/{ZONE}/instanceGroups/mig-owned").status_code == 404
+
+    def test_manager_exposes_the_instance_group_a_backend_points_at(self, client, template):
+        client.post(
+            f"{BASE}/zones/{ZONE}/instanceGroupManagers",
+            json={"name": "mig-2", "instanceTemplate": template, "targetSize": 3},
+        )
+        body = client.get(f"{BASE}/zones/{ZONE}/instanceGroupManagers/mig-2").json()
+        assert body["instanceGroup"].endswith(f"zones/{ZONE}/instanceGroups/mig-2")
+
+    def test_manager_accepts_versions_instead_of_a_template(self, client, template):
+        """Terraform sends ``versions``; gcloud sends ``instanceTemplate``. Both are valid."""
+        response = client.post(
+            f"{BASE}/zones/{ZONE}/instanceGroupManagers",
+            json={
+                "name": "mig-3",
+                "versions": [{"instanceTemplate": template}],
+                "targetSize": 3,
+            },
+        )
+        assert response.status_code == 200
+
+        body = client.get(f"{BASE}/zones/{ZONE}/instanceGroupManagers/mig-3").json()
+        assert body["instanceTemplate"].endswith(f"global/instanceTemplates/{template}")
+        assert body["versions"][0]["instanceTemplate"] == body["instanceTemplate"]
+
+    def test_manager_requires_a_template_or_a_version(self, client):
+        response = client.post(
+            f"{BASE}/zones/{ZONE}/instanceGroupManagers", json={"name": "mig-empty"}
+        )
+        assert response.status_code == 400
 
     def test_manager_requires_an_existing_template(self, client):
         response = client.post(

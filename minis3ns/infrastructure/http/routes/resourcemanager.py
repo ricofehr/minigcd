@@ -114,6 +114,28 @@ def build(context: "Context") -> list[Router]:
             _v1_operation(_as_v1(service.get_project(name.removeprefix(_CREATE_PREFIX))))
         )
 
+    # The policy is stored per project, not per API version, so a v1 binding is visible to v3.
+    # `google_project_iam_member` and friends are handwritten resources that only speak v1.
+
+    @router.post("/v1/projects/{project}:getIamPolicy")
+    async def get_iam_policy_v1(request: Request, params: dict[str, str]) -> Response:
+        del request
+        return json_response(service.get_iam_policy(f"projects/{params['project']}"))
+
+    @router.post("/v1/projects/{project}:setIamPolicy")
+    async def set_iam_policy_v1(request: Request, params: dict[str, str]) -> Response:
+        body = await read_json(request)
+        return json_response(service.set_iam_policy(f"projects/{params['project']}", body))
+
+    @router.post("/v1/projects/{project}:testIamPermissions")
+    async def test_iam_permissions_v1(request: Request, params: dict[str, str]) -> Response:
+        body = await read_json(request)
+        return json_response(
+            service.test_iam_permissions(
+                f"projects/{params['project']}", body.get("permissions", [])
+            )
+        )
+
     @router.get("/v1/projects/{project}")
     async def get_project_v1(request: Request, params: dict[str, str]) -> Response:
         del request

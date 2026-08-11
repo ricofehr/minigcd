@@ -222,6 +222,75 @@ def build(context: "Context") -> list[Router]:
             )
         )
 
+    # --- instance groups ----------------------------------------------------------------
+    @router.post(f"{BASE}/zones/{{zone}}/instanceGroups/{{group}}/addInstances")
+    async def add_instances(request: Request, params: dict[str, str]) -> Response:
+        body = await read_json(request)
+        return json_response(
+            service.set_instance_group_members(
+                params["project"], params["zone"], params["group"], body, attach=True
+            )
+        )
+
+    @router.post(f"{BASE}/zones/{{zone}}/instanceGroups/{{group}}/removeInstances")
+    async def remove_instances(request: Request, params: dict[str, str]) -> Response:
+        body = await read_json(request)
+        return json_response(
+            service.set_instance_group_members(
+                params["project"], params["zone"], params["group"], body, attach=False
+            )
+        )
+
+    @router.post(f"{BASE}/zones/{{zone}}/instanceGroups/{{group}}/setNamedPorts")
+    async def set_named_ports(request: Request, params: dict[str, str]) -> Response:
+        body = await read_json(request)
+        return json_response(
+            service.set_instance_group_named_ports(
+                params["project"], params["zone"], params["group"], body
+            )
+        )
+
+    @router.post(f"{BASE}/zones/{{zone}}/instanceGroups/{{group}}/listInstances")
+    async def list_group_instances(request: Request, params: dict[str, str]) -> Response:
+        del request
+        return json_response(
+            _list(
+                "compute#instanceGroupsListInstances",
+                service.list_instance_group_instances(
+                    params["project"], params["zone"], params["group"]
+                ),
+            )
+        )
+
+    @router.post(f"{BASE}/zones/{{zone}}/instanceGroups")
+    async def insert_instance_group(request: Request, params: dict[str, str]) -> Response:
+        body = await read_json(request)
+        return json_response(service.insert_instance_group(params["project"], params["zone"], body))
+
+    @router.get(f"{BASE}/zones/{{zone}}/instanceGroups")
+    async def list_instance_groups(request: Request, params: dict[str, str]) -> Response:
+        del request
+        return json_response(
+            _list(
+                "compute#instanceGroupList",
+                service.list_instance_groups(params["project"], params["zone"]),
+            )
+        )
+
+    @router.get(f"{BASE}/zones/{{zone}}/instanceGroups/{{group}}")
+    async def get_instance_group(request: Request, params: dict[str, str]) -> Response:
+        del request
+        return json_response(
+            service.get_instance_group(params["project"], params["zone"], params["group"])
+        )
+
+    @router.delete(f"{BASE}/zones/{{zone}}/instanceGroups/{{group}}")
+    async def delete_instance_group(request: Request, params: dict[str, str]) -> Response:
+        del request
+        return json_response(
+            service.delete_instance_group(params["project"], params["zone"], params["group"])
+        )
+
     # --- instance group managers --------------------------------------------------------
     @router.post(f"{BASE}/zones/{{zone}}/instanceGroupManagers/{{manager}}/resize")
     async def resize_manager(request: Request, params: dict[str, str]) -> Response:
@@ -483,6 +552,13 @@ def build(context: "Context") -> list[Router]:
         del request
         return json_response(
             service.get_address(params["project"], params["region"], params["address"])
+        )
+
+    @router.post(f"{BASE}/regions/{{region}}/addresses/{{address}}/setLabels")
+    async def set_address_labels(request: Request, params: dict[str, str]) -> Response:
+        body = await read_json(request)
+        return json_response(
+            service.set_address_labels(params["project"], params["region"], params["address"], body)
         )
 
     @router.delete(f"{BASE}/regions/{{region}}/addresses/{{address}}")

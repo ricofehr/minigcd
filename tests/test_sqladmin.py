@@ -50,6 +50,49 @@ class TestInstances:
         assert settings["ipConfiguration"]["sslMode"]
         assert settings["activationPolicy"] == "ALWAYS"
 
+    def test_read_replica_is_linked_to_its_primary(self, client, instance):
+        """Dropping these two fields makes Terraform replace the replica on every plan."""
+        response = client.post(
+            f"{BASE}/instances",
+            json={
+                "name": "db-replica",
+                "region": "u-france-east1",
+                "databaseVersion": "POSTGRES_16",
+                "masterInstanceName": instance,
+                "replicaConfiguration": {"failoverTarget": False},
+                "settings": {"tier": "db-perf-optimized-C-4"},
+            },
+        )
+        assert response.status_code == 200
+
+        replica = client.get(f"{BASE}/instances/db-replica").json()
+        assert replica["masterInstanceName"] == instance
+        assert replica["instanceType"] == "READ_REPLICA_INSTANCE"
+        assert replica["replicaConfiguration"]["failoverTarget"] is False
+        assert client.get(f"{BASE}/instances/{instance}").json()["replicaNames"] == ["db-replica"]
+
+    def test_deleting_a_replica_clears_it_from_the_primary(self, client, instance):
+        """The qualified form names the same primary, and echoes back unchanged."""
+        client.post(
+            f"{BASE}/instances",
+            json={
+                "name": "db-replica",
+                "masterInstanceName": f"demo-project:{instance}",
+                "settings": {"tier": "db-perf-optimized-C-4"},
+            },
+        )
+        qualified = client.get(f"{BASE}/instances/db-replica").json()["masterInstanceName"]
+        assert qualified == f"demo-project:{instance}"
+        assert client.delete(f"{BASE}/instances/db-replica").status_code == 200
+        assert client.get(f"{BASE}/instances/{instance}").json()["replicaNames"] == []
+
+    def test_replica_of_an_unknown_primary_is_refused(self, client):
+        response = client.post(
+            f"{BASE}/instances",
+            json={"name": "db-orphan", "masterInstanceName": "db-absent"},
+        )
+        assert response.status_code == 404
+
     def test_ip_address_is_stable_across_reads(self, client, instance):
         first = client.get(f"{BASE}/instances/{instance}").json()["ipAddresses"]
         assert client.get(f"{BASE}/instances/{instance}").json()["ipAddresses"] == first

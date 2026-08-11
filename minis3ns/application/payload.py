@@ -35,6 +35,23 @@ def as_int(payload: Any, field: str, default: int = 0) -> int:
     raise InvalidArgument(f"Field {field!r} must be an integer, got {_kind(value)}.")
 
 
+def as_float(payload: Any, field: str, default: float = 0.0) -> float:
+    """Proto3 JSON lets a double arrive as a number or as a quoted string; both are valid."""
+    value = _get(payload, field)
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        raise InvalidArgument(f"Field {field!r} must be a number, got a boolean.")
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            pass
+    raise InvalidArgument(f"Field {field!r} must be a number, got {_kind(value)}.")
+
+
 def as_bool(payload: Any, field: str, default: bool = False) -> bool:
     value = _get(payload, field)
     if value is None:

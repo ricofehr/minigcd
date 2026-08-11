@@ -43,8 +43,11 @@ Two behaviours worth knowing, because they are deliberate and they differ:
 There is no organization resource and no folder hierarchy traversal: a folder is a flat record.
 `testIamPermissions` answers yes to everything, since the emulator never checks authorization.
 
-The `v1` project lifecycle is implemented as well as `v3` — create, read, update, delete and
-the operation poll — because older tooling still calls it.
+The `v1` project lifecycle is implemented as well as `v3` — create, read, update, delete, the
+operation poll and the three IAM policy methods — because older tooling still calls it, and
+because `google_project_iam_member` and its siblings are handwritten resources that speak only
+`v1`. The policy is stored per project rather than per version, so a binding set through one
+is visible through the other.
 
 ## Terraform
 

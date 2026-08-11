@@ -39,6 +39,38 @@ class TestTopics:
         ]
         assert names == [topic]
 
+    def test_kms_key_is_echoed_only_when_it_was_sent(self, client):
+        """Recorded, not honoured — but a CMEK topic never reaches a stable plan without it."""
+        key = "projects/p/locations/u-france-east1/keyRings/kr/cryptoKeys/k"
+        client.put(f"/pubsub/v1/projects/{PROJECT}/topics/encrypted", json={"kmsKeyName": key})
+        assert (
+            client.get(f"/pubsub/v1/projects/{PROJECT}/topics/encrypted").json()["kmsKeyName"]
+            == key
+        )
+
+    def test_topic_without_a_key_omits_the_field(self, client, topic):
+        del topic
+        assert "kmsKeyName" not in client.get(TOPIC).json()
+
+    def test_iam_policy_round_trips(self, client, topic):
+        """Least-privilege publisher and subscriber bindings need this; Terraform sets them."""
+        binding = {
+            "role": "roles/pubsub.publisher",
+            "members": [f"serviceAccount:app@{PROJECT}.iam.gserviceaccount.com"],
+        }
+        response = client.post(f"{TOPIC}:setIamPolicy", json={"policy": {"bindings": [binding]}})
+        assert response.status_code == 200
+
+        policy = client.get(f"{TOPIC}:getIamPolicy").json()
+        assert policy["bindings"] == [binding]
+
+    def test_test_iam_permissions_answers_for_a_topic(self, client, topic):
+        del topic
+        response = client.post(
+            f"{TOPIC}:testIamPermissions", json={"permissions": ["pubsub.topics.publish"]}
+        )
+        assert response.json()["permissions"] == ["pubsub.topics.publish"]
+
     def test_delete(self, client, topic):
         del topic
         assert client.delete(TOPIC).status_code == 200
@@ -150,6 +182,44 @@ class TestSubscriptions:
         body = client.get(SUBSCRIPTION).json()
         assert body["ackDeadlineSeconds"] == 10
         assert body["messageRetentionDuration"] == "604800s"
+
+    def test_defaults_omit_the_optional_policies(self, client, subscription):
+        """Real Pub/Sub returns neither block on a plain subscription, and echoing an empty
+        one is drift on every plan."""
+        del subscription
+        body = client.get(SUBSCRIPTION).json()
+        assert "deadLetterPolicy" not in body
+        assert "retryPolicy" not in body
+
+    def test_dead_letter_and_retry_policies_round_trip(self, client, topic):
+        dead_letter = f"projects/{PROJECT}/topics/orders-dead-letter"
+        client.put(f"/pubsub/v1/projects/{PROJECT}/topics/orders-dead-letter", json={})
+        client.put(
+            SUBSCRIPTION,
+            json={
+                "topic": topic,
+                "deadLetterPolicy": {"deadLetterTopic": dead_letter, "maxDeliveryAttempts": 5},
+                "retryPolicy": {"minimumBackoff": "10s", "maximumBackoff": "600s"},
+            },
+        )
+        body = client.get(SUBSCRIPTION).json()
+        assert body["deadLetterPolicy"] == {
+            "deadLetterTopic": dead_letter,
+            "maxDeliveryAttempts": 5,
+        }
+        assert body["retryPolicy"] == {"minimumBackoff": "10s", "maximumBackoff": "600s"}
+
+    def test_a_dead_letter_topic_need_not_exist_yet(self, client, topic):
+        """Real Pub/Sub accepts a topic in another project, or one created later in the same
+        apply — validating it here would reject an ordinary configuration."""
+        response = client.put(
+            SUBSCRIPTION,
+            json={
+                "topic": topic,
+                "deadLetterPolicy": {"deadLetterTopic": f"projects/{PROJECT}/topics/later"},
+            },
+        )
+        assert response.status_code == 200
 
     def test_topic_lists_its_subscriptions(self, client, subscription):
         assert client.get(f"{TOPIC}/subscriptions").json()["subscriptions"] == [subscription]

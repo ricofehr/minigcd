@@ -36,6 +36,14 @@ Autopilot cluster always has (`networkConfig`, `addonsConfig`, `autoscaling` wit
 That is not padding — the Terraform provider's cluster read dereferences those blocks without
 nil checks, and a thin response **panicked the provider process** twice during development.
 
+Private clusters, control-plane authorized networks and CMEK on etcd are echoed rather than
+defaulted, because each one otherwise reads back as a change the plan can never apply — an
+unset `masterIpv4CidrBlock` forces replacement every time. Both spellings are honoured and
+both answer the same thing: the current API keeps control-plane reachability and the
+authorized ranges under `controlPlaneEndpointsConfig.ipEndpointsConfig`, which is where the
+Terraform provider sends and reads them, while `privateClusterConfig.enablePrivateEndpoint`
+and `masterAuthorizedNetworksConfig` are the older names for the same settings.
+
 The `cluster-mode` check reads `autopilot.enabled` only, so `initialNodeCount` and
 `nodePools` in the request body are accepted and ignored rather than refused. Real S3NS
 rejects them; do not rely on the emulator to catch that one.

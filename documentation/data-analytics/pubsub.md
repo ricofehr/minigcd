@@ -26,7 +26,19 @@ gRPC**. `PUBSUB_EMULATOR_HOST` is honoured, so the stock client libraries — wh
 default — work with no code change at all.
 
 Implemented over REST: topic and subscription CRUD, `publish`, `pull`, `acknowledge`,
-`modifyAckDeadline`, `seek`, and **push delivery** to a configured `pushEndpoint`.
+`modifyAckDeadline`, `seek`, `getIamPolicy`/`setIamPolicy`/`testIamPermissions` on topics and
+subscriptions alike, and **push delivery** to a configured `pushEndpoint`.
+
+A subscription keeps its `deadLetterPolicy` and `retryPolicy`, and a topic keeps its
+`kmsKeyName` — recorded, not honoured, since messages live in memory and nothing is encrypted
+at rest. All three are omitted unless asked for, because real Pub/Sub returns none of them on
+a plain subscription and echoing an empty block back is drift on every plan. The dead-letter
+topic is not looked up: real Pub/Sub accepts one in another project, or one created later in
+the same apply.
+
+**Dead lettering does not happen.** The policy is stored and returned, so a configuration
+round-trips, but no message is ever moved to the dead-letter topic however often it is
+redelivered — `maxDeliveryAttempts` is not counted against.
 
 The gRPC server is narrower than the REST surface: it covers the create/get/list/delete and
 publish/pull/ack path the client libraries use, but not `Seek`, the `Update*` methods or

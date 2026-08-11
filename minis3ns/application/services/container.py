@@ -32,6 +32,9 @@ DEFAULT_SERVICES_CIDR = "10.8.0.0/20"
 MAX_PODS_PER_NODE = 32
 """Cloud de Confiance caps Autopilot pod density at 32 per node."""
 
+GKE_DNS_SUFFIX = "u-france-east1.gke.goog"
+"""Where the control plane's DNS endpoint lives."""
+
 WORKLOAD_IDENTITY_SUFFIX = "s3ns.svc.id.goog"
 """S3NS uses its own workload identity domain, not ``svc.id.goog``."""
 
@@ -221,7 +224,14 @@ class ContainerService:
             "clusterIpv4Cidr": cluster_cidr,
             "servicesIpv4Cidr": services_cidr,
             "endpoint": endpoint,
-            "privateClusterConfig": {"privateEndpoint": endpoint, "publicEndpoint": endpoint},
+            "privateClusterConfig": _private_cluster_config(
+                as_dict(requested, "privateClusterConfig"),
+                as_dict(requested, "controlPlaneEndpointsConfig"),
+                endpoint,
+            ),
+            "controlPlaneEndpointsConfig": _control_plane_endpoints(
+                as_dict(requested, "controlPlaneEndpointsConfig"), endpoint
+            ),
             "initialClusterVersion": as_str(requested, "initialClusterVersion", DEFAULT_VERSION),
             "currentMasterVersion": DEFAULT_VERSION,
             "currentNodeVersion": DEFAULT_VERSION,
@@ -261,6 +271,13 @@ class ContainerService:
                 "datapathProvider": "ADVANCED_DATAPATH",
                 "serviceExternalIpsConfig": {"enabled": False},
                 "dnsConfig": {"clusterDns": "PLATFORM_DEFAULT"},
+                # Private nodes are a cluster-level default in the current API, and that is
+                # where the provider reads them back from — not privateClusterConfig, which
+                # only still carries them for compatibility.
+                "defaultEnablePrivateNodes": bool(
+                    as_dict(requested, "networkConfig").get("defaultEnablePrivateNodes")
+                    or as_dict(requested, "privateClusterConfig").get("enablePrivateNodes")
+                ),
             },
             "addonsConfig": {
                 "httpLoadBalancing": {},
@@ -275,7 +292,7 @@ class ContainerService:
                     "gcfsConfig": {"enabled": True},
                 }
             },
-            "nodePoolAutoConfig": {},
+            "nodePoolAutoConfig": {"resourceManagerTags": {}},
             "autoscaling": {
                 "enableNodeAutoprovisioning": True,
                 "autoscalingProfile": "OPTIMIZE_UTILIZATION",
@@ -306,7 +323,7 @@ class ContainerService:
             "verticalPodAutoscaling": {"enabled": True},
             "shieldedNodes": {"enabled": True},
             "binaryAuthorization": {"evaluationMode": "DISABLED"},
-            "databaseEncryption": {"state": "DECRYPTED"},
+            "databaseEncryption": _database_encryption(as_dict(requested, "databaseEncryption")),
             "notificationConfig": {"pubsub": {"enabled": False}},
             "securityPostureConfig": {
                 "mode": "BASIC",
@@ -324,7 +341,10 @@ class ContainerService:
             "meshCertificates": {"enableCertificates": False},
             "costManagementConfig": {"enabled": False},
             "enterpriseConfig": {"clusterTier": "STANDARD"},
-            "masterAuthorizedNetworksConfig": {"gcpPublicCidrsAccessEnabled": True},
+            "masterAuthorizedNetworksConfig": _master_authorized_networks(
+                as_dict(requested, "masterAuthorizedNetworksConfig"),
+                as_dict(requested, "controlPlaneEndpointsConfig"),
+            ),
             "maintenancePolicy": {"resourceVersion": "e3b0c442"},
             "legacyAbac": {},
             "labelFingerprint": "a9dc16a7",
@@ -362,3 +382,101 @@ class ContainerService:
 
 def _short(value: str) -> str:
     return value.rstrip("/").rsplit("/", 1)[-1] if value else ""
+
+
+def _ip_endpoints(control_plane: dict[str, Any]) -> dict[str, Any]:
+    """``controlPlaneEndpointsConfig.ipEndpointsConfig``, where the current API keeps the
+    control plane's reachability — and where the Terraform provider sends and reads it."""
+    return as_dict(control_plane, "ipEndpointsConfig")
+
+
+def _private_cluster_config(
+    requested: dict[str, Any], control_plane: dict[str, Any], endpoint: str
+) -> dict[str, Any]:
+    """Private nodes and the control plane's endpoints.
+
+    ``masterIpv4CidrBlock`` forces replacement when it comes back unset, so a private cluster
+    could never reach a stable plan without echoing it. ``enablePrivateEndpoint`` is the
+    legacy spelling of ``ipEndpointsConfig.enablePublicEndpoint`` and callers send one or the
+    other, so both are honoured and both answers agree.
+    """
+    ip_endpoints = _ip_endpoints(control_plane)
+    private_endpoint = bool(requested.get("enablePrivateEndpoint"))
+    if "enablePublicEndpoint" in ip_endpoints:
+        private_endpoint = not ip_endpoints["enablePublicEndpoint"]
+    return {
+        "enablePrivateNodes": bool(requested.get("enablePrivateNodes")),
+        "enablePrivateEndpoint": private_endpoint,
+        "masterIpv4CidrBlock": as_str(requested, "masterIpv4CidrBlock"),
+        "privateEndpoint": endpoint,
+        "publicEndpoint": endpoint,
+    }
+
+
+def _control_plane_endpoints(requested: dict[str, Any], endpoint: str) -> dict[str, Any]:
+    """The current home of the control plane's DNS and IP endpoint configuration."""
+    dns = as_dict(requested, "dnsEndpointConfig")
+    ip_endpoints = _ip_endpoints(requested)
+    return {
+        "dnsEndpointConfig": {
+            "allowExternalTraffic": bool(dns.get("allowExternalTraffic")),
+            "enableK8sCertsViaDns": bool(dns.get("enableK8sCertsViaDns")),
+            "enableK8sTokensViaDns": bool(dns.get("enableK8sTokensViaDns")),
+            "endpoint": as_str(dns, "endpoint") or f"gke-{endpoint}.{GKE_DNS_SUFFIX}",
+        },
+        "ipEndpointsConfig": {
+            "enabled": bool(ip_endpoints.get("enabled", True)),
+            "enablePublicEndpoint": bool(ip_endpoints.get("enablePublicEndpoint", True)),
+            "globalAccess": bool(ip_endpoints.get("globalAccess")),
+            "privateEndpointSubnetwork": as_str(ip_endpoints, "privateEndpointSubnetwork"),
+            "authorizedNetworksConfig": _authorized_networks(
+                as_dict(ip_endpoints, "authorizedNetworksConfig")
+            ),
+            "privateEndpoint": endpoint,
+            "publicEndpoint": endpoint,
+        },
+    }
+
+
+def _database_encryption(requested: dict[str, Any]) -> dict[str, Any]:
+    """Application-layer secrets encryption in etcd, under a customer-managed key.
+
+    The key is only recorded — minis3ns encrypts nothing at rest in the first place.
+    """
+    key_name = as_str(requested, "keyName")
+    encryption = {"state": as_str(requested, "state") or ("ENCRYPTED" if key_name else "DECRYPTED")}
+    if key_name:
+        encryption["keyName"] = key_name
+    return encryption
+
+
+def _authorized_networks(requested: dict[str, Any]) -> dict[str, Any]:
+    """Which ranges may reach the control plane."""
+    blocks = [
+        {
+            "cidrBlock": as_str(block, "cidrBlock"),
+            "displayName": as_str(block, "displayName"),
+        }
+        for block in requested.get("cidrBlocks") or []
+        if isinstance(block, dict)
+    ]
+    config: dict[str, Any] = {
+        "gcpPublicCidrsAccessEnabled": bool(requested.get("gcpPublicCidrsAccessEnabled", True)),
+    }
+    if requested.get("enabled") or blocks:
+        config["enabled"] = True
+    if blocks:
+        config["cidrBlocks"] = blocks
+    return config
+
+
+def _master_authorized_networks(
+    requested: dict[str, Any], control_plane: dict[str, Any]
+) -> dict[str, Any]:
+    """The legacy spelling of ``ipEndpointsConfig.authorizedNetworksConfig``.
+
+    The Terraform provider now sends the ranges only under the newer block, so reading just
+    this one saw an empty list on every cluster the provider created.
+    """
+    nested = as_dict(_ip_endpoints(control_plane), "authorizedNetworksConfig")
+    return _authorized_networks(requested or nested)

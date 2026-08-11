@@ -68,6 +68,21 @@ class TestResourceManager:
         stored = client.post(f"{PROJECTS}/{PROJECT}:getIamPolicy", json={}).json()
         assert stored["bindings"] == policy["bindings"]
 
+    def test_v1_iam_policy_shares_the_v3_store(self, client):
+        """`google_project_iam_member` is handwritten and only speaks v1, so v1 has to work."""
+        client.post(PROJECTS, json={"projectId": PROJECT})
+        policy = {"bindings": [{"role": "roles/logging.logWriter", "members": ["user:a@e.fr"]}]}
+        set_response = client.post(
+            f"/cloudresourcemanager/v1/projects/{PROJECT}:setIamPolicy", json={"policy": policy}
+        )
+        assert set_response.status_code == 200
+
+        for version in ("v1", "v3"):
+            stored = client.post(
+                f"/cloudresourcemanager/{version}/projects/{PROJECT}:getIamPolicy", json={}
+            ).json()
+            assert stored["bindings"] == policy["bindings"]
+
     def test_test_iam_permissions_echoes_the_request(self, client):
         response = client.post(
             f"{PROJECTS}/{PROJECT}:testIamPermissions",

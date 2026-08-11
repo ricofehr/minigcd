@@ -51,6 +51,101 @@ class TestClusters:
         assert body["status"] == "RUNNING"
         assert body["nodePools"] == []
 
+    def test_private_nodes_are_echoed_where_the_provider_reads_them(self, client, vpc):
+        """``masterIpv4CidrBlock`` coming back unset forces replacement on every plan, and
+        the provider reads private nodes off networkConfig rather than privateClusterConfig."""
+        del vpc
+        client.post(
+            f"{BASE}/clusters",
+            json=_cluster_body(
+                "cluster-private",
+                privateClusterConfig={
+                    "enablePrivateNodes": True,
+                    "enablePrivateEndpoint": True,
+                    "masterIpv4CidrBlock": "10.30.2.0/28",
+                },
+            ),
+        )
+        body = client.get(f"{BASE}/clusters/cluster-private").json()
+        assert body["privateClusterConfig"]["enablePrivateNodes"] is True
+        assert body["privateClusterConfig"]["enablePrivateEndpoint"] is True
+        assert body["privateClusterConfig"]["masterIpv4CidrBlock"] == "10.30.2.0/28"
+        assert body["networkConfig"]["defaultEnablePrivateNodes"] is True
+
+    def test_a_public_cluster_reports_no_private_nodes(self, client, cluster):
+        body = client.get(f"{BASE}/clusters/{cluster}").json()
+        assert body["privateClusterConfig"]["enablePrivateNodes"] is False
+        assert body["networkConfig"]["defaultEnablePrivateNodes"] is False
+
+    def test_database_encryption_records_the_customer_managed_key(self, client, vpc):
+        del vpc
+        key = f"projects/{PROJECT}/locations/u-france-east1/keyRings/kr/cryptoKeys/k"
+        client.post(
+            f"{BASE}/clusters",
+            json=_cluster_body(
+                "cluster-cmek", databaseEncryption={"state": "ENCRYPTED", "keyName": key}
+            ),
+        )
+        encryption = client.get(f"{BASE}/clusters/cluster-cmek").json()["databaseEncryption"]
+        assert encryption == {"state": "ENCRYPTED", "keyName": key}
+
+    def test_database_encryption_defaults_to_decrypted(self, client, cluster):
+        encryption = client.get(f"{BASE}/clusters/{cluster}").json()["databaseEncryption"]
+        assert encryption == {"state": "DECRYPTED"}
+
+    def test_control_plane_endpoints_carry_private_access(self, client, vpc):
+        """Where the current API — and the Terraform provider — keep control-plane
+        reachability and the authorized ranges. Reading only the legacy fields saw neither."""
+        del vpc
+        client.post(
+            f"{BASE}/clusters",
+            json=_cluster_body(
+                "cluster-endpoints",
+                privateClusterConfig={
+                    "enablePrivateNodes": True,
+                    "masterIpv4CidrBlock": "10.30.2.0/28",
+                },
+                controlPlaneEndpointsConfig={
+                    "ipEndpointsConfig": {
+                        "enabled": True,
+                        "enablePublicEndpoint": False,
+                        "authorizedNetworksConfig": {
+                            "enabled": True,
+                            "cidrBlocks": [{"cidrBlock": "10.30.0.0/24", "displayName": "app"}],
+                        },
+                    }
+                },
+            ),
+        )
+        body = client.get(f"{BASE}/clusters/cluster-endpoints").json()
+        ip_endpoints = body["controlPlaneEndpointsConfig"]["ipEndpointsConfig"]
+        assert ip_endpoints["enablePublicEndpoint"] is False
+        assert ip_endpoints["authorizedNetworksConfig"]["cidrBlocks"] == [
+            {"cidrBlock": "10.30.0.0/24", "displayName": "app"}
+        ]
+        # The legacy fields answer the same thing, whichever spelling the caller reads.
+        assert body["privateClusterConfig"]["enablePrivateEndpoint"] is True
+        assert body["masterAuthorizedNetworksConfig"]["cidrBlocks"] == [
+            {"cidrBlock": "10.30.0.0/24", "displayName": "app"}
+        ]
+
+    def test_master_authorized_networks_are_kept(self, client, vpc):
+        del vpc
+        client.post(
+            f"{BASE}/clusters",
+            json=_cluster_body(
+                "cluster-authorized",
+                masterAuthorizedNetworksConfig={
+                    "cidrBlocks": [{"cidrBlock": "10.30.0.0/24", "displayName": "app subnet"}]
+                },
+            ),
+        )
+        config = client.get(f"{BASE}/clusters/cluster-authorized").json()[
+            "masterAuthorizedNetworksConfig"
+        ]
+        assert config["enabled"] is True
+        assert config["cidrBlocks"] == [{"cidrBlock": "10.30.0.0/24", "displayName": "app subnet"}]
+
     def test_workload_pool_uses_the_s3ns_domain(self, client, cluster):
         """S3NS uses ``s3ns.svc.id.goog``, not Google's ``svc.id.goog``."""
         body = client.get(f"{BASE}/clusters/{cluster}").json()

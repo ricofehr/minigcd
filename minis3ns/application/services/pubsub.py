@@ -35,6 +35,10 @@ class PubSubService(IamPolicyMixin):
         # returning a default made every `terraform plan` propose removing it.
         if payload.get("messageRetentionDuration"):
             topic["messageRetentionDuration"] = payload["messageRetentionDuration"]
+        # Recorded, not honoured: minis3ns stores messages in memory and encrypts nothing at
+        # rest. The name has to come back so a CMEK topic reaches a stable plan.
+        if payload.get("kmsKeyName"):
+            topic["kmsKeyName"] = payload["kmsKeyName"]
         if "schemaSettings" in payload:
             topic["schemaSettings"] = payload["schemaSettings"]
         self.deps.store.put(TOPICS, name, topic)
@@ -88,8 +92,29 @@ class PubSubService(IamPolicyMixin):
             "enableMessageOrdering": payload.get("enableMessageOrdering", False),
             "filter": payload.get("filter", ""),
         }
+        # Both are omitted rather than defaulted: a subscription without them gets neither
+        # block back from real Pub/Sub, and echoing empty ones is drift on every plan.
+        if payload.get("deadLetterPolicy"):
+            subscription["deadLetterPolicy"] = self._dead_letter_policy(payload["deadLetterPolicy"])
+        if payload.get("retryPolicy"):
+            subscription["retryPolicy"] = {
+                "minimumBackoff": payload["retryPolicy"].get("minimumBackoff", "10s"),
+                "maximumBackoff": payload["retryPolicy"].get("maximumBackoff", "600s"),
+            }
         self.deps.store.put(SUBSCRIPTIONS, name, subscription)
         return subscription
+
+    @staticmethod
+    def _dead_letter_policy(policy: dict[str, Any]) -> dict[str, Any]:
+        """Where messages go once a subscriber has failed them often enough.
+
+        The topic is not looked up: real Pub/Sub accepts one in another project, and a
+        subscription whose dead-letter topic is created later in the same apply is ordinary.
+        """
+        return {
+            "deadLetterTopic": policy.get("deadLetterTopic", ""),
+            "maxDeliveryAttempts": policy.get("maxDeliveryAttempts", 5),
+        }
 
     def get_subscription(self, name: str) -> dict[str, Any]:
         subscription = self.deps.store.get(SUBSCRIPTIONS, name)

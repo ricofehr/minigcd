@@ -139,7 +139,7 @@ class LoadBalancingMixin:
                 ),
                 "securityPolicy": as_str(payload, "securityPolicy"),
                 "enableCDN": False,
-                "logConfig": {"enable": False, "sampleRate": 0},
+                "logConfig": _backend_log_config(as_dict(payload, "logConfig")),
             }
 
         return self._insert_regional(
@@ -169,6 +169,10 @@ class LoadBalancingMixin:
         ):
             if field in payload:
                 service[field] = payload[field]
+        # Normalised rather than copied, so turning logging on after the fact lands the same
+        # shape the insert would have — otherwise the patch reads back unchanged for ever.
+        if "logConfig" in payload:
+            service["logConfig"] = _backend_log_config(as_dict(payload, "logConfig"))
         return self._store_and_operate(
             BACKEND_SERVICES, "backendServices", project_id, region, service, "patch"
         )
@@ -684,13 +688,54 @@ def _default_armor_rule() -> dict[str, Any]:
 
 
 def _normalise_armor_rule(rule: dict[str, Any]) -> dict[str, Any]:
-    return {
+    normalised = {
         "kind": "compute#securityPolicyRule",
         "priority": as_int(rule, "priority"),
         "action": as_str(rule, "action", "allow"),
         "description": as_str(rule, "description"),
         "match": as_dict(rule, "match"),
         "preview": bool(rule.get("preview")),
+    }
+    # Only on the rules that carry one: the real API omits it elsewhere, and echoing an empty
+    # block back is drift on every other rule in the policy.
+    if rule.get("rateLimitOptions"):
+        normalised["rateLimitOptions"] = _rate_limit_options(as_dict(rule, "rateLimitOptions"))
+    return normalised
+
+
+def _rate_limit_options(options: dict[str, Any]) -> dict[str, Any]:
+    """Rate limiting is the part of Cloud Armor that Cloud de Confiance does sell.
+
+    Adaptive Protection, bot management and reCAPTCHA actions are Enterprise-tier and refused
+    by the parity rules; throttling by client is not.
+    """
+    threshold = as_dict(options, "rateLimitThreshold")
+    normalised = {
+        "conformAction": as_str(options, "conformAction", "allow"),
+        "exceedAction": as_str(options, "exceedAction", "deny(429)"),
+        "enforceOnKey": as_str(options, "enforceOnKey", "ALL"),
+        "rateLimitThreshold": {
+            "count": as_int(threshold, "count"),
+            "intervalSec": as_int(threshold, "intervalSec"),
+        },
+    }
+    if options.get("banDurationSec"):
+        normalised["banDurationSec"] = as_int(options, "banDurationSec")
+    if options.get("banThreshold"):
+        ban = as_dict(options, "banThreshold")
+        normalised["banThreshold"] = {
+            "count": as_int(ban, "count"),
+            "intervalSec": as_int(ban, "intervalSec"),
+        }
+    return normalised
+
+
+def _backend_log_config(config: dict[str, Any]) -> dict[str, Any]:
+    """Request logging on a backend service. Off unless asked for, as the real API leaves it."""
+    enabled = bool(config.get("enable"))
+    return {
+        "enable": enabled,
+        "sampleRate": config.get("sampleRate", 1.0) if enabled else 0,
     }
 
 
