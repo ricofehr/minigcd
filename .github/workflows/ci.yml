@@ -5,15 +5,18 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install black isort flake8
+      - run: pip install -e ".[dev]"
       - run: black --check .
       - run: isort --check-only .
       - run: flake8 .
@@ -24,8 +27,8 @@ jobs:
       matrix:
         python-version: ["3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
@@ -33,22 +36,25 @@ jobs:
 
   conformance:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
-      - run: pip install -e ".[dev,conformance]"
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[dev,grpc,conformance]"
       - run: pytest -q tests/conformance -m conformance
 
   iac:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: opentofu/setup-opentofu@v1
+      - uses: opentofu/setup-opentofu@v2
       - run: pip install -e .
       - name: Start the emulator
         run: |
@@ -65,3 +71,18 @@ jobs:
           tofu apply -auto-approve -input=false
           tofu plan -detailed-exitcode -input=false
           tofu destroy -auto-approve -input=false
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t minis3ns:ci .
+      - name: Serve from the built image
+        run: |
+          docker run -d --name minis3ns-ci -p 4599:4599 minis3ns:ci
+          for _ in $(seq 30); do
+            curl -sf localhost:4599/_minis3ns/health && break
+            sleep 1
+          done
+          curl -sf localhost:4599/_minis3ns/health
+          docker rm -f minis3ns-ci
