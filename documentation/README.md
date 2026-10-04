@@ -37,9 +37,19 @@ Set `MINIS3NS_PARITY=warn` (or `off`) if you want a permissive GCP emulator inst
 
 ## Install
 
+minis3ns is not published on PyPI. Build it from the repository into a local virtual
+environment — `pip install` runs the hatchling build declared in `pyproject.toml` and
+installs the `minis3ns` and `s3nslocal` entry points into the venv:
+
 ```bash
-pip install minis3ns
+git clone https://github.com/ricofehr/minis3ns.git && cd minis3ns
+python3 -m venv .venv && source .venv/bin/activate
+pip install .
 ```
+
+Python 3.12 or newer is required. Add the optional extras you need — `".[grpc]"` plus
+`google-cloud-pubsub` for the Pub/Sub gRPC listener, `-e ".[dev]"` for an editable install
+with the test and lint toolchain.
 
 Or run it in Docker:
 
