@@ -92,8 +92,20 @@ class TestCatalog:
         assert catalog.by_service_name("storage.s3nsapis.fr") is storage
         assert catalog.by_service_name("spanner.s3nsapis.fr") is None
 
-    def test_the_whole_s3ns_catalog_is_emulated(self):
-        assert [service.key for service in catalog.CATALOG if not service.is_emulated] == []
+    def test_only_the_products_added_in_the_2026_10_refresh_are_planned(self):
+        planned = {service.key for service in catalog.CATALOG if not service.is_emulated}
+        assert planned == {
+            "aiplatform",
+            "bigtableadmin",
+            "cloudquotas",
+            "composer",
+            "dataproc",
+            "essentialcontacts",
+            "file",
+            "run",
+            "secretmanager",
+            "storagetransfer",
+        }
 
     def test_every_catalogued_product_resolves_to_an_api_or_says_it_has_none(self):
         """``minis3ns catalog`` has to name every S3NS product, not every endpoint."""
@@ -295,15 +307,34 @@ class TestIamPolicy:
 class TestMachineCatalogue:
     """The S3NS hardware table. Availability here is what the parity rules enforce."""
 
-    def test_only_c3_m3_and_the_edge_a3_exist(self):
+    def test_only_c4_c3_m3_and_a3_exist(self):
         series = {machines.series_of(machine.name) for machine in machines.MACHINE_TYPES}
-        assert series == {"c3", "m3", "a3"}
+        assert series == {"c4", "c3", "m3", "a3"}
 
-    def test_the_c3_grid_is_complete(self):
+    @pytest.mark.parametrize(("series", "sizes"), [("c4", "C4_SIZES"), ("c3", "C3_SIZES")])
+    def test_the_c_series_grids_are_complete(self, series, sizes):
         names = {machine.name for machine in machines.MACHINE_TYPES}
         for shape in ("standard", "highmem", "highcpu"):
-            for cpus in machines.C3_SIZES:
-                assert f"c3-{shape}-{cpus}" in names
+            for cpus in getattr(machines, sizes):
+                assert f"{series}-{shape}-{cpus}" in names
+
+    def test_fractional_memory_is_described_exactly(self):
+        machine = machines.machine_type("c4-standard-2")
+        assert machine is not None
+        assert machine.description == "C4 standard 2 vCPUs, 7.5 GB RAM"
+
+    def test_no_bare_metal_or_local_ssd_shapes(self):
+        names = [machine.name for machine in machines.MACHINE_TYPES]
+        assert not [name for name in names if name.endswith(("-metal", "-lssd"))]
+
+    def test_a3_high_carries_one_h100_per_gpu_in_its_name(self):
+        for gpus in (1, 2, 4, 8):
+            machine = machines.machine_type(f"a3-highgpu-{gpus}g-nolssd")
+            assert machine is not None
+            assert (machine.accelerator_type, machine.accelerator_count) == (
+                "nvidia-h100-80gb",
+                gpus,
+            )
 
     @pytest.mark.parametrize(
         ("name", "cpus", "memory_mb"),
@@ -312,6 +343,10 @@ class TestMachineCatalogue:
             ("c3-standard-4", 4, 16384),
             ("c3-highmem-4", 4, 32768),
             ("c3-standard-176", 176, 176 * 4 * 1024),
+            ("c4-highcpu-2", 2, 4096),
+            ("c4-standard-8", 8, 30720),
+            ("c4-highmem-288", 288, int(288 * 7.75 * 1024)),
+            ("a3-highgpu-8g-nolssd", 208, 1872 * 1024),
         ],
     )
     def test_memory_ratios_match_the_documented_shapes(self, name, cpus, memory_mb):
@@ -319,10 +354,15 @@ class TestMachineCatalogue:
         assert machine is not None
         assert (machine.guest_cpus, machine.memory_mb) == (cpus, memory_mb)
 
-    def test_only_the_edge_a3_carries_accelerators(self):
-        with_gpus = [m for m in machines.MACHINE_TYPES if m.supports_accelerators]
-        assert [machine.name for machine in with_gpus] == ["a3-edgegpu-8g-nolssd"]
-        assert with_gpus[0].accelerator_count == 8
+    def test_only_the_a3_types_carry_accelerators(self):
+        with_gpus = [m.name for m in machines.MACHINE_TYPES if m.supports_accelerators]
+        assert with_gpus == [
+            "a3-edgegpu-8g-nolssd",
+            "a3-highgpu-1g-nolssd",
+            "a3-highgpu-2g-nolssd",
+            "a3-highgpu-4g-nolssd",
+            "a3-highgpu-8g-nolssd",
+        ]
 
     def test_hyperdisk_balanced_is_the_only_disk_type(self):
         assert [disk.name for disk in machines.DISK_TYPES] == ["hyperdisk-balanced"]

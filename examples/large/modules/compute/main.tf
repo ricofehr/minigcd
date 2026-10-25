@@ -7,8 +7,8 @@
 # instances.insert, so a template naming a machine type Cloud de Confiance does not sell fails
 # here rather than at rollout.
 #
-# There is no autoscaler. Cloud de Confiance offers no cost-saving provisioning model, and the
-# emulator has no autoscalers collection, so the group runs at a fixed size.
+# There is no autoscaler: the emulator has no autoscalers collection, so the group runs at a
+# fixed size.
 
 data "google_compute_image" "boot" {
   family  = var.boot_image_family

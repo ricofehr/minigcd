@@ -28,6 +28,18 @@ class TestGenerators:
         for argument in expected:
             assert argument in block
 
+    def test_planned_services_get_no_endpoint_override(self):
+        """Pointing Terraform or gcloud at a planned service would only ever answer 501."""
+        block = generators.terraform_provider("localhost", 4599, "s3ns:demo-project")
+        endpoints = {value for _, value in generators.gcloud_overrides("localhost", 4599)}
+        planned = [service for service in catalog.CATALOG if not service.is_emulated]
+        assert planned
+        for service in planned:
+            root = f"http://localhost:4599{service.synthetic_root}/"
+            assert root not in block
+            assert not any(endpoint.startswith(root) for endpoint in endpoints)
+        assert "secret_manager_custom_endpoint" not in block
+
     def test_terraform_endpoints_include_the_version(self):
         block = generators.terraform_provider("localhost", 4599, "s3ns:demo-project")
         assert 'storage_custom_endpoint            = "http://localhost:4599/storage/v1/"' in block
@@ -67,6 +79,8 @@ class TestCli:
         assert "ok  Cloud Storage" in output
         assert "ok  Compute Engine" in output
         assert "ok  Cloud SQL" in output
+        assert "--  Secret Manager" in output
+        assert "--  Cloud Run" in output
         assert "APIs emulated" in output
 
     def test_catalog_names_products_that_share_another_products_endpoint(self, capsys):

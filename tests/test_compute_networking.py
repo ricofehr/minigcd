@@ -290,11 +290,13 @@ class TestCloudArmor:
         assert response.status_code == 400
         assert "default rule" in response.json()["error"]["message"]
 
-    def test_attaching_a_policy_to_a_backend_service(self, client, policy):
+    @pytest.mark.parametrize("field", ["securityPolicy", "security_policy"])
+    def test_attaching_a_policy_to_a_backend_service(self, client, policy, field):
+        """Provider 8.x sends the proto name, ``security_policy``; client libraries camelCase."""
         client.post(f"{REGIONAL}/backendServices", json={"name": "bes-1"})
         response = client.post(
             f"{REGIONAL}/backendServices/bes-1/setSecurityPolicy",
-            json={"securityPolicy": policy},
+            json={field: policy},
         )
         assert response.json()["status"] == "DONE"
         assert client.get(f"{REGIONAL}/backendServices/bes-1").json()["securityPolicy"] == policy
@@ -525,12 +527,38 @@ class TestHybridConnectivity:
         attachment = client.get(f"{REGIONAL}/interconnectAttachments/att-1").json()
         assert attachment["cloudRouterIpAddress"].startswith("169.254.")
 
-    @pytest.mark.parametrize("interconnect_type", ["PARTNER", "CROSS_CLOUD"])
-    def test_only_dedicated_interconnect_is_offered(self, client, interconnect_type):
+    def test_partner_interconnect_attachment(self, client, router):
         response = client.post(
-            f"{BASE}/global/interconnects",
-            json={"name": "ic-2", "interconnectType": interconnect_type},
+            f"{REGIONAL}/interconnectAttachments",
+            json={
+                "name": "att-partner",
+                "type": "PARTNER",
+                "router": router,
+                "edgeAvailabilityDomain": "AVAILABILITY_DOMAIN_1",
+            },
         )
+        assert response.json()["status"] == "DONE"
+        attachment = client.get(f"{REGIONAL}/interconnectAttachments/att-partner").json()
+        assert attachment["type"] == "PARTNER"
+        assert attachment["edgeAvailabilityDomain"] == "AVAILABILITY_DOMAIN_1"
+        assert attachment["pairingKey"]
+
+    def test_customers_cannot_order_a_partner_interconnect(self, client):
+        response = client.post(
+            f"{BASE}/global/interconnects", json={"name": "ic-p", "interconnectType": "PARTNER"}
+        )
+        assert response.status_code == 400
+        assert "interconnectAttachment" in response.json()["error"]["message"]
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"name": "ic-2", "interconnectType": "IT_PRIVATE"},
+            {"name": "ic-3", "interconnectType": "DEDICATED", "remoteLocation": "aws-eu-west-3"},
+        ],
+    )
+    def test_cross_cloud_and_other_interconnects_are_refused(self, client, payload):
+        response = client.post(f"{BASE}/global/interconnects", json=payload)
         assert response.json()["error"]["details"][0]["rule"] == "interconnect-type"
 
     def test_delete_cascade_for_routers_and_gateways(self, client, vpc, router):

@@ -14,7 +14,7 @@ universe**, and the differences are the part that breaks deployments:
 | Regions | dozens | **`u-france-east1` only**, zones `-a`/`-b`/`-c` |
 | Project ids | `demo-project` | `s3ns:demo-project` |
 | Identity | Cloud Identity | Workforce / Workload Identity Federation only |
-| Catalog | ~200 products | ~35 products |
+| Catalog | ~200 products | ~45 products |
 
 So minis3ns ships **guardrails that reject what S3NS rejects**. A multi-region bucket, an
 `e2-medium`, a `pd-balanced` disk, a GKE Standard cluster, an HSM key — each fails locally,
@@ -218,6 +218,22 @@ these, follow the link:
 
 The Cloud Code IDE plugins are in the S3NS catalog but have no API surface, so there is nothing
 to emulate.
+
+Ten more products are in the catalog but not emulated yet. Enabling them succeeds, and calls to
+them answer 501 `UNIMPLEMENTED`; they have no page here until they are emulated:
+
+| Product | Endpoint |
+|---|---|
+| Bigtable | `bigtableadmin` |
+| Cloud Quotas | `cloudquotas` |
+| Cloud Run | `run` |
+| Filestore | `file` |
+| Gemini Enterprise Agent Platform | `aiplatform` |
+| Managed Service for Apache Airflow | `composer` |
+| Managed Service for Apache Spark | `dataproc` |
+| Secret Manager | `secretmanager` |
+| Storage Transfer Service | `storagetransfer` |
+| Essential Contacts | `essentialcontacts` |
 
 ## What minis3ns is not
 

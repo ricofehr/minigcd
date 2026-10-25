@@ -11,8 +11,8 @@ client libraries and some CLI tooling read it to find out where to send requests
 
 ## On Cloud de Confiance
 
-- The directory lists the Cloud de Confiance catalog — roughly 35 products — not Google
-  Cloud's ~200.
+- The directory lists the Cloud de Confiance catalog — roughly 45 products — not Google
+  Cloud's ~200. minis3ns lists only the APIs it emulates.
 - Every document points at `*.s3nsapis.fr`, so a client that bootstraps from discovery lands on
   the S3NS universe rather than `googleapis.com`.
 

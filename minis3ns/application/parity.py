@@ -38,13 +38,31 @@ SQL_DATABASE_ENGINES = ("MYSQL", "POSTGRES")
 
 SQL_EDITION = "ENTERPRISE_PLUS"
 
-ARTIFACT_FORMATS = frozenset({"DOCKER", "APT", "YUM"})
-ARTIFACT_MODE = "STANDARD_REPOSITORY"
+_ALL_ARTIFACT_MODES = frozenset({"STANDARD_REPOSITORY", "REMOTE_REPOSITORY", "VIRTUAL_REPOSITORY"})
+ARTIFACT_MODES: dict[str, frozenset[str]] = {
+    "DOCKER": _ALL_ARTIFACT_MODES,
+    "NPM": _ALL_ARTIFACT_MODES,
+    "APT": frozenset({"STANDARD_REPOSITORY"}),
+    "YUM": frozenset({"STANDARD_REPOSITORY"}),
+}
+"""The format and mode matrix of the Artifact Registry differences page: four formats, and
+remote and virtual repositories for Docker and NPM only."""
 
 NETWORK_TIER = "PREMIUM"
 """Standard Tier is not offered, so every address and forwarding rule is Premium."""
 
-DEDICATED_INTERCONNECT = "DEDICATED"
+INTERCONNECT_TYPES = frozenset({"DEDICATED", "PARTNER"})
+"""Dedicated and Partner Interconnect; Cross-Cloud Interconnect is not offered.
+
+The load-balancing differences page still says Partner Interconnect is unavailable. The
+Interconnect page is the product's own, so it wins over that stale mention:
+- https://documentation.s3ns.fr/network-connectivity/docs/interconnect/tpc-differences
+- https://documentation.s3ns.fr/load-balancing/docs/tpc-differences
+"""
+
+INTERCONNECT_DOCUMENTATION = (
+    "https://documentation.s3ns.fr/network-connectivity/docs/interconnect/tpc-differences"
+)
 
 WORKFORCE_POSIX_ATTRIBUTE = "google.posix_username"
 """Optional on Google Cloud, required by S3NS on every workforce provider, or SSH breaks.
@@ -52,6 +70,7 @@ https://documentation.s3ns.fr/docs/get-started-tpc/set-up-identity-provider"""
 
 VPC_SC_SUPPORTED_SERVICE_KEYS = frozenset(
     {
+        "accessapproval",
         "artifactregistry",
         "bigquery",
         "bigqueryreservation",
@@ -60,6 +79,7 @@ VPC_SC_SUPPORTED_SERVICE_KEYS = frozenset(
         "compute",
         "container",
         "dns",
+        "essentialcontacts",
         "iam",
         "iamcredentials",
         "logging",
@@ -67,13 +87,12 @@ VPC_SC_SUPPORTED_SERVICE_KEYS = frozenset(
         "orgpolicy",
         "pubsub",
         "servicedirectory",
-        "serviceusage",
         "sqladmin",
         "storage",
         "sts",
     }
 )
-"""The nineteen APIs a service perimeter can restrict, per the VPC-SC differences page.
+"""The twenty APIs a service perimeter can restrict, per the VPC-SC differences page.
 
 Catalog keys rather than endpoints, so the check still holds if the universe changes: the
 endpoint is derived from :class:`~minis3ns.domain.universe.Universe` where it is used.
@@ -164,14 +183,14 @@ class ParityRules:
             self._violation(
                 "architecture",
                 f"Machine type {name!r} is Arm-based. Compute Engine in Cloud de Confiance is "
-                "not compatible with Arm; use a C3 or M3 machine type.",
+                "not compatible with Arm; use a C4, C3 or M3 machine type.",
             )
             return
         self._violation(
             "machine-type",
             f"Machine type {name!r} is not available in Cloud de Confiance. Available series: "
             f"{', '.join(series.upper() for series in machines.AVAILABLE_SERIES)}. If you need "
-            "small machine types such as N2, S3NS recommends C3.",
+            "small machine types such as N2, S3NS recommends C3 or C4.",
         )
 
     def check_disk_type(self, name: str) -> None:
@@ -185,7 +204,7 @@ class ParityRules:
         )
 
     def check_accelerator(self, accelerator: str, machine_type_name: str) -> None:
-        """GPUs exist only as the eight H100s welded to the single Edge A3 machine type."""
+        """GPUs exist only as H100s welded to the Edge A3 and A3 High machine types."""
         short = _short_name(accelerator)
         if machines.accelerator_type(short) is None:
             self._violation(
@@ -199,7 +218,9 @@ class ParityRules:
             self._violation(
                 "accelerator",
                 f"{machines.H100.description} is only available with the Edge A3 machine type "
-                f"({machines.EDGE_A3.name!r}), not with {machine_type_name!r}.",
+                f"({machines.EDGE_A3.name!r}) and the A3 High machine types "
+                f"({', '.join(repr(machine.name) for machine in machines.A3_HIGH)}), not with "
+                f"{machine_type_name!r}.",
             )
 
     def check_image_architecture(self, architecture: str | None) -> None:
@@ -212,13 +233,18 @@ class ParityRules:
         )
 
     def check_scheduling(self, scheduling: dict) -> None:
-        """ "No cost-saving features are available in Cloud de Confiance." """
-        model = str(scheduling.get("provisioningModel") or "").upper()
-        if model == "SPOT" or scheduling.get("preemptible"):
+        """Spot VMs exist on every series; preemptible VMs, their legacy form, do not.
+
+        ``preemptible: true`` alongside ``provisioningModel: SPOT`` is still a Spot VM —
+        Google's own Terraform sample for Spot sets both — so only a bare preemptible request
+        is refused.
+        """
+        spot = str(scheduling.get("provisioningModel") or "").upper() == "SPOT"
+        if scheduling.get("preemptible") and not spot:
             self._violation(
                 "cost-optimization",
-                "Spot and preemptible VMs are not available in Cloud de Confiance; no "
-                "cost-saving provisioning models are offered. Use STANDARD provisioning.",
+                "Preemptible VMs are not available in Cloud de Confiance. Spot VMs, their "
+                "successor, are: set 'provisioningModel' to SPOT instead.",
             )
 
     def check_confidential(self, config: dict) -> None:
@@ -449,21 +475,24 @@ class ParityRules:
     # --- Artifact Registry --------------------------------------------------------------
 
     def check_repository_format(self, repository_format: str | None) -> None:
-        if not repository_format or str(repository_format).upper() in ARTIFACT_FORMATS:
+        if not repository_format or str(repository_format).upper() in ARTIFACT_MODES:
             return
         self._violation(
             "artifact-format",
             f"Repository format {repository_format!r} is not available in Cloud de Confiance. "
-            f"Only {', '.join(sorted(ARTIFACT_FORMATS))} repositories are offered.",
+            f"Only {', '.join(sorted(ARTIFACT_MODES))} repositories are offered.",
         )
 
-    def check_repository_mode(self, mode: str | None) -> None:
-        if not mode or str(mode).upper() == ARTIFACT_MODE:
+    def check_repository_mode(self, repository_format: str, mode: str | None) -> None:
+        """Only for a format S3NS offers; an unknown format is ``artifact-format``'s to report."""
+        allowed = ARTIFACT_MODES.get(str(repository_format).upper())
+        if allowed is None or not mode or str(mode).upper() in allowed:
             return
         self._violation(
             "artifact-mode",
-            f"Repository mode {mode!r} is not available in Cloud de Confiance. Remote and "
-            f"virtual repositories are not offered; use {ARTIFACT_MODE!r}.",
+            f"Repository mode {mode!r} is not available for {repository_format} repositories in "
+            f"Cloud de Confiance; use {', '.join(sorted(allowed))}. Remote and virtual "
+            "repositories exist for Docker and NPM only.",
         )
 
     def check_cleanup_policies(self, policies: dict | list | None) -> None:
@@ -586,13 +615,24 @@ class ParityRules:
     # --- Hybrid connectivity ------------------------------------------------------------
 
     def check_interconnect_type(self, interconnect_type: str | None) -> None:
-        if not interconnect_type or str(interconnect_type).upper() == DEDICATED_INTERCONNECT:
+        if not interconnect_type or str(interconnect_type).upper() in INTERCONNECT_TYPES:
             return
         self._violation(
             "interconnect-type",
             f"Interconnect type {interconnect_type!r} is not available in Cloud de Confiance. "
-            "Partner Interconnect and Cross-Cloud Interconnect are not offered; use "
-            f"{DEDICATED_INTERCONNECT!r}.",
+            f"Only {' and '.join(sorted(INTERCONNECT_TYPES))} are offered; Cross-Cloud "
+            f"Interconnect is not. See {INTERCONNECT_DOCUMENTATION}.",
+        )
+
+    def check_cross_cloud_interconnect(self, remote_location: str | None) -> None:
+        """A ``remoteLocation`` is what makes an interconnect Cross-Cloud rather than Dedicated."""
+        if not remote_location:
+            return
+        self._violation(
+            "interconnect-type",
+            f"Interconnect remote location {remote_location!r} would make this a Cross-Cloud "
+            "Interconnect, which is not available in Cloud de Confiance. Use Dedicated or "
+            f"Partner Interconnect. See {INTERCONNECT_DOCUMENTATION}.",
         )
 
     # --- VPC Service Controls -----------------------------------------------------------
@@ -632,7 +672,7 @@ class ParityRules:
             self._violation(
                 "vpc-sc-service",
                 f"Service {service!r} cannot be restricted by a perimeter in Cloud de "
-                "Confiance; only the nineteen supported APIs can. See "
+                "Confiance; only the twenty supported APIs can. See "
                 "https://documentation.s3ns.fr/vpc-service-controls/docs/tpc-differences.",
             )
 

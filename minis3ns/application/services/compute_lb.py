@@ -183,9 +183,16 @@ class LoadBalancingMixin:
     def set_backend_service_security_policy(
         self, project_id: str, region: str, name: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
-        """``setSecurityPolicy`` is how Cloud Armor is attached to a load balancer."""
+        """``setSecurityPolicy`` is how Cloud Armor is attached to a load balancer.
+
+        Provider 8.x sends the proto field name, ``security_policy``, which Compute Engine's
+        JSON parser accepts as readily as ``securityPolicy``. Reading only the camelCase name
+        stored an empty policy, and every plan then wanted to attach it again.
+        """
         service = self.get_backend_service(project_id, region, name)
-        service["securityPolicy"] = as_str(payload, "securityPolicy")
+        service["securityPolicy"] = as_str(payload, "securityPolicy") or as_str(
+            payload, "security_policy"
+        )
         return self._store_and_operate(
             BACKEND_SERVICES, "backendServices", project_id, region, service, "setSecurityPolicy"
         )

@@ -5,9 +5,12 @@ parity rules, the ``machineTypes``/``diskTypes``/``acceleratorTypes``/``images``
 the error messages all read from here, so correcting availability is a data change.
 
 That matters: documentation.s3ns.fr mirrors Google's docs, so its pages sometimes describe
-machine families (C4, N4, M4) that are not deployed in ``u-france-east1``. The authoritative
-statement is the differences page, which says only C3, M3 and one Edge A3 type exist:
+machine families that are not deployed in ``u-france-east1``. The authoritative statement is
+the differences page, which lists C4, C3, M3, the Edge A3 type and four A3 High types:
 https://documentation.s3ns.fr/compute/docs/tpc-differences
+
+That page gives only each series' vCPU ceiling and what is excluded (bare metal, local SSD),
+not the individual shapes. The shapes below are Google's published ones within those limits.
 """
 
 from __future__ import annotations
@@ -52,32 +55,47 @@ class AcceleratorType:
     maximum_cards_per_instance: int
 
 
+PUBLIC_IMAGE_PROJECT_PREFIX = "s3ns-system:"
+"""Public images live in ``s3ns-system:``-prefixed projects, per the compute differences page."""
+
+
 @dataclass(frozen=True)
 class ImageFamily:
     family: str
     project: str
+    """The documented project, e.g. ``s3ns-system:debian-cloud``."""
+
     name: str
     description: str
     architecture: str = ARCHITECTURE_X86
 
+    @property
+    def bare_project(self) -> str:
+        """The Google Cloud name, ``debian-cloud``, still accepted so existing code works."""
+        return self.project.removeprefix(PUBLIC_IMAGE_PROJECT_PREFIX)
 
-def _c3(shape: str, cpus: int, memory_per_cpu_gb: float) -> MachineType:
+    def project_as_requested(self, requested: str) -> str:
+        """Echo whichever of the two project names the caller used, or the documented one.
+
+        Terraform compares the image it reads back with the project in its configuration, so
+        answering ``debian-cloud`` with ``s3ns-system:debian-cloud`` would read as drift.
+        """
+        return requested if requested in (self.project, self.bare_project) else self.project
+
+
+def _series(prefix: str, shape: str, cpus: int, memory_per_cpu_gb: float) -> MachineType:
+    memory_gb = cpus * memory_per_cpu_gb
     return MachineType(
-        name=f"c3-{shape}-{cpus}",
+        name=f"{prefix}-{shape}-{cpus}",
         guest_cpus=cpus,
-        memory_mb=int(cpus * memory_per_cpu_gb * 1024),
-        description=f"C3 {shape} {cpus} vCPUs, {int(cpus * memory_per_cpu_gb)} GB RAM",
+        memory_mb=int(memory_gb * 1024),
+        description=f"{prefix.upper()} {shape} {cpus} vCPUs, {memory_gb:g} GB RAM",
     )
 
 
-def _m3(shape: str, cpus: int, memory_per_cpu_gb: float) -> MachineType:
-    return MachineType(
-        name=f"m3-{shape}-{cpus}",
-        guest_cpus=cpus,
-        memory_mb=int(cpus * memory_per_cpu_gb * 1024),
-        description=f"M3 {shape} {cpus} vCPUs, {int(cpus * memory_per_cpu_gb)} GB RAM",
-    )
-
+C4_SIZES = (2, 4, 8, 16, 24, 32, 48, 96, 144, 192, 288)
+"""C4 offers 2, 3.75 or 7.75 GB of memory per vCPU. The ``-lssd`` and ``-metal`` variants are
+absent: Cloud de Confiance has neither local SSD nor bare metal instances."""
 
 C3_SIZES = (4, 8, 22, 44, 88, 176)
 """C3 offers 2, 4 or 8 GB of memory per vCPU across these vCPU counts."""
@@ -90,21 +108,39 @@ EDGE_A3 = MachineType(
     accelerator_type="nvidia-h100-80gb",
     accelerator_count=8,
 )
-"""The only accelerator-attached machine type in Cloud de Confiance."""
+
+
+def _a3_high(gpus: int) -> MachineType:
+    return MachineType(
+        name=f"a3-highgpu-{gpus}g-nolssd",
+        guest_cpus=26 * gpus,
+        memory_mb=234 * gpus * 1024,
+        description=f"A3 High with {gpus} NVIDIA H100 80GB GPUs, no local SSD",
+        accelerator_type="nvidia-h100-80gb",
+        accelerator_count=gpus,
+    )
+
+
+A3_HIGH: tuple[MachineType, ...] = tuple(_a3_high(gpus) for gpus in (1, 2, 4, 8))
+"""With :data:`EDGE_A3`, the only accelerator-attached machine types in Cloud de Confiance."""
 
 MACHINE_TYPES: tuple[MachineType, ...] = (
-    *(_c3("highcpu", cpus, 2) for cpus in C3_SIZES),
-    *(_c3("standard", cpus, 4) for cpus in C3_SIZES),
-    *(_c3("highmem", cpus, 8) for cpus in C3_SIZES),
-    _m3("megamem", 64, 15.25),
-    _m3("megamem", 128, 15.25),
-    _m3("ultramem", 32, 30.5),
-    _m3("ultramem", 64, 30.5),
-    _m3("ultramem", 128, 30.5),
+    *(_series("c4", "highcpu", cpus, 2) for cpus in C4_SIZES),
+    *(_series("c4", "standard", cpus, 3.75) for cpus in C4_SIZES),
+    *(_series("c4", "highmem", cpus, 7.75) for cpus in C4_SIZES),
+    *(_series("c3", "highcpu", cpus, 2) for cpus in C3_SIZES),
+    *(_series("c3", "standard", cpus, 4) for cpus in C3_SIZES),
+    *(_series("c3", "highmem", cpus, 8) for cpus in C3_SIZES),
+    _series("m3", "megamem", 64, 15.25),
+    _series("m3", "megamem", 128, 15.25),
+    _series("m3", "ultramem", 32, 30.5),
+    _series("m3", "ultramem", 64, 30.5),
+    _series("m3", "ultramem", 128, 30.5),
     EDGE_A3,
+    *A3_HIGH,
 )
 
-AVAILABLE_SERIES = ("c3", "m3", "a3")
+AVAILABLE_SERIES = ("c4", "c3", "m3", "a3")
 
 ARM_SERIES = frozenset({"t2a", "c4a"})
 """Arm-based families. Named so the parity rule can say *why* rather than just "unknown"."""
@@ -144,31 +180,31 @@ ACCELERATOR_TYPES: tuple[AcceleratorType, ...] = (H100,)
 IMAGE_FAMILIES: tuple[ImageFamily, ...] = (
     ImageFamily(
         family="debian-12",
-        project="debian-cloud",
+        project="s3ns-system:debian-cloud",
         name="debian-12-bookworm-v20260701",
         description="Debian 12 (bookworm)",
     ),
     ImageFamily(
         family="ubuntu-2204-lts",
-        project="ubuntu-os-cloud",
+        project="s3ns-system:ubuntu-os-cloud",
         name="ubuntu-2204-jammy-v20260701",
         description="Ubuntu 22.04 LTS",
     ),
     ImageFamily(
         family="ubuntu-2404-lts-amd64",
-        project="ubuntu-os-cloud",
+        project="s3ns-system:ubuntu-os-cloud",
         name="ubuntu-2404-noble-amd64-v20260701",
         description="Ubuntu 24.04 LTS",
     ),
     ImageFamily(
         family="rocky-linux-9",
-        project="rocky-linux-cloud",
+        project="s3ns-system:rocky-linux-cloud",
         name="rocky-linux-9-v20260701",
         description="Rocky Linux 9",
     ),
     ImageFamily(
         family="cos-117-lts",
-        project="cos-cloud",
+        project="s3ns-system:cos-cloud",
         name="cos-117-18613-0-95",
         description="Container-Optimized OS 117 LTS",
     ),

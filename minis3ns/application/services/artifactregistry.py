@@ -6,9 +6,9 @@ same boundary Compute Engine draws at "the VM does not boot" — what a local de
 from Artifact Registry is that Terraform can create a repository and that IAM bindings and
 repository URIs come out right.
 
-Cloud de Confiance narrows the product considerably: three formats instead of a dozen,
-standard repositories only, no cleanup policies, no vulnerability scanning, and a different
-registry domain (``s3nsregistry.fr``, not ``pkg.dev``).
+Cloud de Confiance narrows the product considerably: four formats instead of a dozen, remote
+and virtual repositories for Docker and NPM only, no cleanup policies, no vulnerability
+scanning, and a different registry domain (``s3nsregistry.fr``, not ``pkg.dev``).
 https://documentation.s3ns.fr/artifact-registry/docs/tpc-differences
 """
 
@@ -51,6 +51,12 @@ FORMAT_BY_NUMBER = {
 
 MODE_BY_NUMBER = {1: "STANDARD_REPOSITORY", 2: "VIRTUAL_REPOSITORY", 3: "REMOTE_REPOSITORY"}
 
+_MODE_CONFIGS = {
+    "REMOTE_REPOSITORY": "remoteRepositoryConfig",
+    "VIRTUAL_REPOSITORY": "virtualRepositoryConfig",
+}
+"""The config block each non-standard mode requires, and that no other mode accepts."""
+
 
 class ArtifactRegistryService(IamPolicyMixin):
     """Use cases for artifactregistry.s3nsapis.fr."""
@@ -71,7 +77,8 @@ class ArtifactRegistryService(IamPolicyMixin):
         repository_format = as_enum(payload, "format", FORMAT_BY_NUMBER, DEFAULT_FORMAT).upper()
         self.deps.parity.check_repository_format(repository_format)
         mode = as_enum(payload, "mode", MODE_BY_NUMBER, STANDARD_MODE).upper()
-        self.deps.parity.check_repository_mode(mode)
+        self.deps.parity.check_repository_mode(repository_format, mode)
+        _require_mode_config(mode, payload)
         self.deps.parity.check_cleanup_policies(payload.get("cleanupPolicies"))
 
         name = self._name(project_id, location, repository_id)
@@ -91,7 +98,9 @@ class ArtifactRegistryService(IamPolicyMixin):
             "sizeBytes": "0",
             "satisfiesPzs": True,
             "satisfiesPzi": True,
-            "registryUri": self.registry_uri(project_id, location, repository_id),
+            "registryUri": self.registry_uri(
+                project_id, location, repository_id, repository_format
+            ),
         }
         # Only when the caller sent it: a dockerConfig block the configuration never declared
         # is permanent `tofu plan` drift, because the provider reads it back and finds a block
@@ -99,6 +108,9 @@ class ArtifactRegistryService(IamPolicyMixin):
         if repository_format == "DOCKER" and "dockerConfig" in payload:
             docker = as_dict(payload, "dockerConfig")
             repository["dockerConfig"] = {"immutableTags": bool(docker.get("immutableTags"))}
+        for config in _MODE_CONFIGS.values():
+            if config in payload:
+                repository[config] = as_dict(payload, config)
         self.deps.store.put(REPOSITORIES, name, repository)
         return _done(name, repository)
 
@@ -119,7 +131,14 @@ class ArtifactRegistryService(IamPolicyMixin):
     def patch_repository(self, name: str, payload: dict[str, Any]) -> dict[str, Any]:
         repository = self.get_repository(name)
         self.deps.parity.check_cleanup_policies(payload.get("cleanupPolicies"))
-        for field in ("description", "labels", "kmsKeyName", "dockerConfig"):
+        for field in (
+            "description",
+            "labels",
+            "kmsKeyName",
+            "dockerConfig",
+            "remoteRepositoryConfig",
+            "virtualRepositoryConfig",
+        ):
             if field in payload:
                 repository[field] = payload[field]
         repository["updateTime"] = self.deps.clock.now_rfc3339()
@@ -134,10 +153,12 @@ class ArtifactRegistryService(IamPolicyMixin):
                 self.deps.store.delete(collection, key)
         return _done(name, {})
 
-    def registry_uri(self, project_id: str, location: str, repository_id: str) -> str:
-        """``u-france-east1-docker.s3nsregistry.fr/demo-project/my-repo``."""
+    def registry_uri(
+        self, project_id: str, location: str, repository_id: str, repository_format: str
+    ) -> str:
+        """``u-france-east1-docker.s3nsregistry.fr/demo-project/my-repo``, per format host."""
         return (
-            f"{location}-docker.{REGISTRY_DOMAIN}/"
+            f"{location}-{repository_format.lower()}.{REGISTRY_DOMAIN}/"
             f"{strip_project_prefix(project_id)}/{repository_id}"
         )
 
@@ -269,3 +290,12 @@ class ArtifactRegistryService(IamPolicyMixin):
 def _done(name: str, response: dict[str, Any]) -> dict[str, Any]:
     """Artifact Registry mutations return an Operation; the emulator's are already finished."""
     return {"name": f"{name}/operations/done", "done": True, "response": response}
+
+
+def _require_mode_config(mode: str, payload: dict[str, Any]) -> None:
+    """A remote or virtual repository needs its config block, and no other mode takes one."""
+    for config_mode, config in _MODE_CONFIGS.items():
+        if mode == config_mode and config not in payload:
+            raise InvalidArgument(f"A {mode} repository requires '{config}'.")
+        if mode != config_mode and config in payload:
+            raise InvalidArgument(f"'{config}' is only valid on a {config_mode} repository.")

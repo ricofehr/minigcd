@@ -4,9 +4,9 @@ Four more S3NS catalog products with no endpoint of their own. Cloud NAT is not 
 resource: it is the ``nats[]`` block inside a Cloud Router, which is exactly the shape that
 trips people up, so it is modelled that way here rather than as a collection.
 
-Cloud de Confiance offers Dedicated Interconnect only — Partner and Cross-Cloud Interconnect
-are not available — and there is no Standard network tier for a VPN gateway to sit behind.
-https://documentation.s3ns.fr/interconnect/docs/tpc-differences
+Cloud de Confiance offers Dedicated and Partner Interconnect — Cross-Cloud Interconnect is not
+available — and there is no Standard network tier for a VPN gateway to sit behind.
+https://documentation.s3ns.fr/network-connectivity/docs/interconnect/tpc-differences
 """
 
 from __future__ import annotations
@@ -321,7 +321,9 @@ class HybridConnectivityMixin:
 
     def insert_interconnect(self, project_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         interconnect_type = as_str(payload, "interconnectType", "DEDICATED")
+        _require_customer_interconnect_type(interconnect_type)
         self.deps.parity.check_interconnect_type(interconnect_type)
+        self.deps.parity.check_cross_cloud_interconnect(as_str(payload, "remoteLocation") or None)
         name = _required_name(payload)
         key = f"{project_id}/{name}"
         if self.deps.store.get(INTERCONNECTS, key) is not None:
@@ -382,6 +384,7 @@ class HybridConnectivityMixin:
             "description": as_str(payload, "description"),
             "type": as_str(payload, "type", "DEDICATED"),
             "interconnect": as_str(payload, "interconnect"),
+            "edgeAvailabilityDomain": as_str(payload, "edgeAvailabilityDomain"),
             "router": as_str(payload, "router"),
             "vlanTag8021q": as_int(payload, "vlanTag8021q", 1000),
             "bandwidth": as_str(payload, "bandwidth", "BPS_10G"),
@@ -500,3 +503,16 @@ def _required_name(payload: dict[str, Any]) -> str:
     if not name:
         raise InvalidArgument("Field 'name' is required.")
     return validate_gce_name("resource", name)
+
+
+def _require_customer_interconnect_type(interconnect_type: str) -> None:
+    """A ``PARTNER`` interconnect is the partner's own circuit, not something a customer orders.
+
+    Customers reach Partner Interconnect through a ``PARTNER`` *attachment*; Compute Engine
+    refuses the interconnect itself, on Google Cloud as on S3NS.
+    """
+    if interconnect_type.upper() == "PARTNER":
+        raise InvalidArgument(
+            "Interconnect type 'PARTNER' is reserved for service providers. To use Partner "
+            "Interconnect, create an interconnectAttachment of type 'PARTNER' instead."
+        )

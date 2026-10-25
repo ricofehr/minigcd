@@ -25,9 +25,10 @@ a perimeter has to be written:
 - **Ingress and egress rules cannot name** a service method, a service account, an identity
   group, a third-party identity, or a VPC network (`vpc-sc-rule`). A rule that works on Google
   Cloud frequently does one of these.
-- **Only nineteen services can be restricted** by a perimeter (`vpc-sc-service`). The list
+- **Only twenty services can be restricted** by a perimeter (`vpc-sc-service`). The list
   covers the obvious ones — Cloud Storage, BigQuery, Cloud KMS, Compute Engine, GKE, Cloud SQL,
-  Pub/Sub — and excludes everything Cloud de Confiance does not offer.
+  Pub/Sub — plus Access Approval and Essential Contacts. Service Usage is **not** on it any
+  more: a perimeter listing `serviceusage.s3nsapis.fr` is refused.
 - The violation analyzer, used to diagnose why a call was denied, is unavailable.
 
 Source: <https://documentation.s3ns.fr/vpc-service-controls/docs/tpc-differences>

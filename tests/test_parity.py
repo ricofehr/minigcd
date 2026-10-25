@@ -141,20 +141,29 @@ class TestCatalogCompletionRules:
         with pytest.raises(S3nsUnsupported):
             STRICT.check_sql_iam_user_type("CLOUD_IAM_USER")
 
-    @pytest.mark.parametrize("repository_format", ["NPM", "MAVEN", "PYTHON"])
-    def test_artifact_registry_offers_three_formats(self, repository_format):
+    @pytest.mark.parametrize("repository_format", ["MAVEN", "PYTHON", "GO"])
+    def test_artifact_registry_offers_four_formats(self, repository_format):
         with pytest.raises(S3nsUnsupported) as raised:
             STRICT.check_repository_format(repository_format)
         assert raised.value.rule == "artifact-format"
 
-    @pytest.mark.parametrize("repository_format", ["DOCKER", "APT", "YUM"])
+    @pytest.mark.parametrize("repository_format", ["DOCKER", "NPM", "APT", "YUM"])
     def test_the_available_formats_pass(self, repository_format):
         STRICT.check_repository_format(repository_format)
 
-    def test_remote_repositories_are_refused(self):
+    @pytest.mark.parametrize("repository_format", ["APT", "YUM"])
+    def test_remote_repositories_are_refused_for_os_packages(self, repository_format):
         with pytest.raises(S3nsUnsupported) as raised:
-            STRICT.check_repository_mode("REMOTE_REPOSITORY")
+            STRICT.check_repository_mode(repository_format, "REMOTE_REPOSITORY")
         assert raised.value.rule == "artifact-mode"
+
+    @pytest.mark.parametrize("repository_format", ["DOCKER", "NPM"])
+    @pytest.mark.parametrize("mode", ["REMOTE_REPOSITORY", "VIRTUAL_REPOSITORY"])
+    def test_remote_and_virtual_pass_for_docker_and_npm(self, repository_format, mode):
+        STRICT.check_repository_mode(repository_format, mode)
+
+    def test_an_unknown_format_is_left_to_the_format_rule(self):
+        STRICT.check_repository_mode("MAVEN", "STANDARD_REPOSITORY")
 
     def test_a_workforce_provider_must_map_posix_username(self):
         with pytest.raises(S3nsUnsupported) as raised:
@@ -219,11 +228,22 @@ class TestCatalogCompletionRules:
         assert raised.value.rule == "ngfw-tier"
         STRICT.check_firewall_policy_rule({"action": "allow"})
 
-    @pytest.mark.parametrize("interconnect_type", ["PARTNER", "CROSS_CLOUD"])
-    def test_only_dedicated_interconnect_exists(self, interconnect_type):
+    @pytest.mark.parametrize("interconnect_type", ["DEDICATED", "PARTNER", None])
+    def test_dedicated_and_partner_interconnect_exist(self, interconnect_type):
+        STRICT.check_interconnect_type(interconnect_type)
+
+    def test_other_interconnect_types_are_refused(self):
         with pytest.raises(S3nsUnsupported) as raised:
-            STRICT.check_interconnect_type(interconnect_type)
+            STRICT.check_interconnect_type("IT_PRIVATE")
         assert raised.value.rule == "interconnect-type"
+        assert "network-connectivity/docs/interconnect/tpc-differences" in raised.value.message
+
+    def test_cross_cloud_interconnect_is_refused(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_cross_cloud_interconnect("aws-eu-west-3")
+        assert raised.value.rule == "interconnect-type"
+        assert "Cross-Cloud" in raised.value.message
+        STRICT.check_cross_cloud_interconnect(None)
 
     def test_perimeter_bridges_are_refused(self):
         with pytest.raises(S3nsUnsupported) as raised:
@@ -236,6 +256,17 @@ class TestCatalogCompletionRules:
         with pytest.raises(S3nsUnsupported) as raised:
             STRICT.check_perimeter_services(["run.s3nsapis.fr"])
         assert raised.value.rule == "vpc-sc-service"
+
+    def test_essential_contacts_and_access_approval_can_be_restricted(self):
+        STRICT.check_perimeter_services(
+            ["essentialcontacts.s3nsapis.fr", "accessapproval.s3nsapis.fr"]
+        )
+
+    def test_service_usage_can_no_longer_be_restricted(self):
+        with pytest.raises(S3nsUnsupported) as raised:
+            STRICT.check_perimeter_services(["serviceusage.s3nsapis.fr"])
+        assert raised.value.rule == "vpc-sc-service"
+        assert "twenty supported APIs" in raised.value.message
 
     def test_perimeter_services_follow_the_universe(self):
         """The supported list is catalog keys, so it survives a different universe domain."""
@@ -268,10 +299,10 @@ class TestCatalogCompletionRules:
         [
             ("check_protection_level", "HSM"),
             ("check_database_version", "SQLSERVER_2019_STANDARD"),
-            ("check_repository_format", "NPM"),
+            ("check_repository_format", "MAVEN"),
             ("check_zone_visibility", "public"),
             ("check_network_tier", "STANDARD"),
-            ("check_interconnect_type", "PARTNER"),
+            ("check_interconnect_type", "IT_PRIVATE"),
             ("check_workforce_attribute_mapping", {"google.subject": "assertion.sub"}),
         ],
     )
@@ -307,23 +338,15 @@ class TestParityOverHttp:
         assert response.status_code == 400
         assert response.json()["error"]["details"][0]["rule"] == "catalog"
 
-    def test_catalogued_but_unimplemented_product_returns_unimplemented(self, client, monkeypatch):
-        """Every product in the S3NS catalog is emulated, so this needs a stand-in.
-
-        The branch is still live behaviour, not dead code: ``Availability.PLANNED`` is what a
-        newly catalogued Cloud de Confiance product gets before its use cases are written, and
-        answering 501 rather than a confusing 404 is the contract for that window.
-        """
-        planned = catalog.ServiceDescriptor(
-            key="futureservice",
-            title="Future Service",
-            host_prefix="futureservice",
-            native_root="",
-            versions=("v1",),
-            category="Compute",
+    def test_enabling_a_catalogued_but_unemulated_product_succeeds(self, client):
+        response = client.post(
+            f"/serviceusage/v1/projects/{PROJECT}/services/secretmanager.s3nsapis.fr:enable"
         )
-        monkeypatch.setattr(catalog, "CATALOG", (*catalog.CATALOG, planned))
-        response = client.get(f"/futureservice/v1/projects/{PROJECT}/things")
+        assert response.status_code == 200
+
+    def test_catalogued_but_unimplemented_product_returns_unimplemented(self, client):
+        """``Availability.PLANNED`` answers 501 rather than a confusing 404 or a refusal."""
+        response = client.get(f"/secretmanager/v1/projects/{PROJECT}/secrets")
         assert response.status_code == 501
         assert response.json()["error"]["status"] == "UNIMPLEMENTED"
         assert "not yet emulated" in response.json()["error"]["message"]
@@ -408,14 +431,16 @@ class TestComputeParityRules:
     """Each rule reproduces a restriction from documentation.s3ns.fr/compute/docs/tpc-differences."""
 
     @pytest.mark.parametrize(
-        "machine_type", ["e2-medium", "n1-standard-1", "n2-standard-4", "a3-highgpu-8g"]
+        "machine_type",
+        ["e2-medium", "n1-standard-1", "n2-standard-4", "a3-highgpu-8g", "c4-standard-288-metal"],
     )
     def test_machine_types_outside_the_catalogue_are_refused(self, machine_type):
         with pytest.raises(S3nsUnsupported) as raised:
             STRICT.check_machine_type(machine_type)
         assert raised.value.rule == "machine-type"
         assert "C3" in raised.value.message
-        assert "S3NS recommends C3" in raised.value.message
+        assert "S3NS recommends C3 or C4" in raised.value.message
+        assert "C4, C3, M3, A3" in raised.value.message
 
     @pytest.mark.parametrize("machine_type", ["t2a-standard-4", "c4a-standard-8"])
     def test_arm_machine_types_say_why(self, machine_type):
@@ -426,7 +451,15 @@ class TestComputeParityRules:
 
     @pytest.mark.parametrize(
         "machine_type",
-        ["c3-standard-4", "c3-highmem-176", "m3-ultramem-32", "a3-edgegpu-8g-nolssd"],
+        [
+            "c4-standard-8",
+            "c4-highmem-288",
+            "c3-standard-4",
+            "c3-highmem-176",
+            "m3-ultramem-32",
+            "a3-edgegpu-8g-nolssd",
+            "a3-highgpu-2g-nolssd",
+        ],
     )
     def test_catalogued_machine_types_pass(self, machine_type):
         STRICT.check_machine_type(machine_type)
@@ -447,14 +480,17 @@ class TestComputeParityRules:
         assert raised.value.rule == "accelerator"
         assert "TPUs are not available" in raised.value.message
 
-    def test_h100_on_a_non_a3_machine_is_refused(self):
+    @pytest.mark.parametrize("machine_type", ["c3-standard-4", "c4-standard-8"])
+    def test_h100_on_a_non_a3_machine_is_refused(self, machine_type):
         with pytest.raises(S3nsUnsupported) as raised:
-            STRICT.check_accelerator("nvidia-h100-80gb", "c3-standard-4")
+            STRICT.check_accelerator("nvidia-h100-80gb", machine_type)
         assert raised.value.rule == "accelerator"
         assert "a3-edgegpu-8g-nolssd" in raised.value.message
+        assert "a3-highgpu-8g-nolssd" in raised.value.message
 
-    def test_h100_on_the_edge_a3_passes(self):
-        STRICT.check_accelerator("nvidia-h100-80gb", "a3-edgegpu-8g-nolssd")
+    @pytest.mark.parametrize("machine_type", ["a3-edgegpu-8g-nolssd", "a3-highgpu-1g-nolssd"])
+    def test_h100_on_an_a3_passes(self, machine_type):
+        STRICT.check_accelerator("nvidia-h100-80gb", machine_type)
 
     def test_arm_images_are_refused(self):
         with pytest.raises(S3nsUnsupported) as raised:
@@ -465,14 +501,16 @@ class TestComputeParityRules:
         STRICT.check_image_architecture("X86_64")
         STRICT.check_image_architecture(None)
 
-    @pytest.mark.parametrize("scheduling", [{"provisioningModel": "SPOT"}, {"preemptible": True}])
-    def test_cost_saving_provisioning_is_refused(self, scheduling):
+    def test_preemptible_is_refused_and_points_to_spot(self):
         with pytest.raises(S3nsUnsupported) as raised:
-            STRICT.check_scheduling(scheduling)
+            STRICT.check_scheduling({"preemptible": True})
         assert raised.value.rule == "cost-optimization"
+        assert "SPOT" in raised.value.message
 
-    def test_standard_provisioning_passes(self):
+    def test_standard_and_spot_provisioning_pass(self):
         STRICT.check_scheduling({"provisioningModel": "STANDARD"})
+        STRICT.check_scheduling({"provisioningModel": "SPOT"})
+        STRICT.check_scheduling({"provisioningModel": "SPOT", "preemptible": True})
         STRICT.check_scheduling({})
 
     def test_confidential_compute_is_refused(self):
@@ -540,11 +578,51 @@ class TestComputeParityOverHttp:
         assert response.status_code == 400
         assert response.json()["error"]["details"][0]["rule"] == "machine-type"
 
-    def test_spot_vm(self, client, network):
+    def test_spot_vm_is_accepted_with_spot_defaults(self, client, network):
         del network
         response = client.post(
             f"{COMPUTE}/zones/{ZONE}/instances",
             json=self._instance("vm-1", scheduling={"provisioningModel": "SPOT"}),
+        )
+        assert response.status_code == 200
+        scheduling = client.get(f"{COMPUTE}/zones/{ZONE}/instances/vm-1").json()["scheduling"]
+        assert scheduling["provisioningModel"] == "SPOT"
+        assert scheduling["onHostMaintenance"] == "TERMINATE"
+        assert scheduling["automaticRestart"] is False
+
+    @pytest.mark.parametrize(
+        "scheduling",
+        [
+            {"provisioningModel": "SPOT", "onHostMaintenance": "MIGRATE"},
+            {"provisioningModel": "SPOT", "automaticRestart": True},
+        ],
+    )
+    def test_spot_vm_that_migrates_or_restarts_is_invalid(self, client, network, scheduling):
+        del network
+        response = client.post(
+            f"{COMPUTE}/zones/{ZONE}/instances", json=self._instance("vm-1", scheduling=scheduling)
+        )
+        assert response.status_code == 400
+        assert response.json()["error"]["status"] == "INVALID_ARGUMENT"
+
+    def test_terraform_spot_sample_with_preemptible_is_accepted(self, client, network):
+        del network
+        scheduling = {
+            "provisioningModel": "SPOT",
+            "preemptible": True,
+            "automaticRestart": False,
+            "onHostMaintenance": "TERMINATE",
+        }
+        response = client.post(
+            f"{COMPUTE}/zones/{ZONE}/instances", json=self._instance("vm-1", scheduling=scheduling)
+        )
+        assert response.status_code == 200
+
+    def test_preemptible_vm(self, client, network):
+        del network
+        response = client.post(
+            f"{COMPUTE}/zones/{ZONE}/instances",
+            json=self._instance("vm-1", scheduling={"preemptible": True}),
         )
         assert response.status_code == 400
         assert response.json()["error"]["details"][0]["rule"] == "cost-optimization"
@@ -571,6 +649,18 @@ class TestComputeParityOverHttp:
         )
         assert response.status_code == 400
         assert response.json()["error"]["details"][0]["rule"] == "accelerator"
+
+    def test_gpu_on_an_a3_high_is_accepted(self, client, network):
+        del network
+        response = client.post(
+            f"{COMPUTE}/zones/{ZONE}/instances",
+            json=self._instance(
+                "vm-gpu",
+                machineType="a3-highgpu-2g-nolssd",
+                guestAccelerators=[{"acceleratorType": "nvidia-h100-80gb", "acceleratorCount": 2}],
+            ),
+        )
+        assert response.status_code == 200
 
     def test_gpu_on_the_edge_a3_is_accepted(self, client, network):
         del network
@@ -641,7 +731,7 @@ class TestComputeParityOverHttp:
             json={
                 "name": "vm-gcp",
                 "machineType": "e2-medium",
-                "scheduling": {"provisioningModel": "SPOT"},
+                "scheduling": {"preemptible": True},
                 "networkInterfaces": [{"network": "vpc-main"}],
                 "disks": [{"initializeParams": {"diskType": "pd-balanced"}}],
             },

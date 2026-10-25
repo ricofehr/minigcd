@@ -17,32 +17,34 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Software Development :: Testing",
 ]
 dependencies = [
-    "starlette>=1.7,<2",
+    "starlette>=1.10,<2",
     "uvicorn>=0.54",
     "httpx>=0.28",
-    "duckdb>=1.5",
-    "cryptography>=50.0",
+    "duckdb>=2.0,<3",
+    "cryptography>=50.0.2",
 ]
 
 [project.optional-dependencies]
-grpc = ["grpcio>=1.84,<2", "protobuf>=7.36,<8"]
+grpc = ["grpcio>=1.84.1,<2", "protobuf>=7.36.2,<8"]
 dev = [
-    "pytest>=9.1,<10",
+    "pytest>=9.1.1,<10",
     "pytest-asyncio>=1.4",
     "pytest-cov>=7.1",
-    "black>=26.10",
-    "isort>=9.0",
-    "flake8>=7.4",
+    "black>=26.10.1",
+    "isort>=9.0.2",
+    "flake8>=7.4.1",
 ]
 conformance = [
-    "google-cloud-storage>=3.16",
-    "google-cloud-pubsub>=2.42",
-    "google-cloud-bigquery>=3.46",
+    "google-cloud-storage>=3.17",
+    "google-cloud-pubsub>=2.43",
+    "google-cloud-bigquery>=3.46.2",
     "google-cloud-logging>=3.17",
-    "google-cloud-compute>=1.55",
+    "google-cloud-compute>=1.56",
     "google-cloud-container>=2.67",
     "google-cloud-kms>=3.18",
 ]

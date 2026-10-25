@@ -4,9 +4,9 @@ terraform {
   required_providers {
     google = {
       source = "hashicorp/google"
-      # 7.x is what this example needs: the regional backend service only gained a
-      # `security_policy` argument — Cloud Armor on a regional load balancer — there.
-      version = "~> 7.0"
+      # 7.x or later: the regional backend service only gained a `security_policy`
+      # argument — Cloud Armor on a regional load balancer — in 7.x.
+      version = "~> 8.0"
     }
   }
 }
