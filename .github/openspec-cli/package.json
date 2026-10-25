@@ -1,0 +1,8 @@
+{
+  "name": "openspec-archive-cli",
+  "private": true,
+  "description": "Pins the OpenSpec CLI that .github/workflows/openspec-archive.yml installs with npm ci.",
+  "dependencies": {
+    "@fission-ai/openspec": "1.14.3"
+  }
+}

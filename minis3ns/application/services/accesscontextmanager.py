@@ -2,7 +2,7 @@
 
 This is the API behind VPC Service Controls, and Cloud de Confiance narrows it more than most:
 no standalone access levels, no custom (CEL) access levels, no perimeter bridges, and only
-nineteen services a perimeter can restrict. Ingress and egress rules also cannot name a service
+twenty services a perimeter can restrict. Ingress and egress rules also cannot name a service
 method, a service account, an identity group or a VPC network.
 https://documentation.s3ns.fr/vpc-service-controls/docs/tpc-differences
 

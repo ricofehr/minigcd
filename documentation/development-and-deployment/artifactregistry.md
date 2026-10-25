@@ -10,18 +10,26 @@ in repositories with IAM, so a GKE cluster or a VM can pull what your pipeline p
 
 ## On Cloud de Confiance
 
-- **Three formats only** (`artifact-format`): **Docker**, **Apt** and **Yum**. Maven, npm,
-  Python, Go, KFP and generic repositories do not exist — which matters if your pipeline
-  publishes language packages, because there is no managed place to put them.
-- **Standard repositories only** (`artifact-mode`). Remote repositories (pull-through caches of
-  an upstream registry) and virtual repositories (a single endpoint fronting several) are both
-  unavailable. If your build depends on a remote repository to reach Docker Hub or PyPI, that
-  pattern has to be replaced.
+- **Four formats only** (`artifact-format`): **Docker**, **NPM**, **Apt** and **Yum**. Maven,
+  Python, Go, KFP and generic repositories do not exist — a pipeline publishing Java or Python
+  packages has no managed place to put them.
+- **Remote and virtual repositories for Docker and NPM only** (`artifact-mode`). A pull-through
+  cache of Docker Hub or the npm registry works, and so does a virtual endpoint fronting
+  several repositories; Apt and Yum are standard repositories only.
+
+  | Format | Standard | Remote | Virtual |
+  |---|---|---|---|
+  | Docker | yes | yes | yes |
+  | NPM | yes | yes | yes |
+  | Apt | yes | no | no |
+  | Yum | yes | no | no |
+
 - **No cleanup policies** (`artifact-cleanup`) — retention has to be managed externally.
 - **No vulnerability scanning**: Artifact Analysis is unavailable.
 - **No GPG keys** for Apt and Yum repositories.
 - **The registry domain is `s3nsregistry.fr`, not `pkg.dev`.** An image is
-  `u-france-east1-docker.s3nsregistry.fr/PROJECT/REPO/IMAGE`. Every Dockerfile, deployment
+  `u-france-east1-docker.s3nsregistry.fr/PROJECT/REPO/IMAGE`, and an npm repository is served
+  from `u-france-east1-npm.s3nsregistry.fr`. Every Dockerfile, deployment
   manifest and CI config that hardcodes a registry host needs changing.
 - **Client tooling is limited** to the Docker CLI, `crictl`, the Apt client and the Yum client.
 
@@ -45,8 +53,8 @@ appear as a side effect of a push.
 If you need a working registry locally, run `registry:2` in Docker alongside; minis3ns tells
 you that your repository configuration, IAM bindings and image URIs are correct for S3NS.
 
-The three format and mode restrictions are enforced whether the client sends the enum by name
-(`"NPM"`) or by number (`3`), because the generated client libraries send numbers.
+The format and mode restrictions are enforced whether the client sends the enum by name
+(`"MAVEN"`) or by number (`2`), because the generated client libraries send numbers.
 
 ## Terraform
 
@@ -62,9 +70,10 @@ resource "google_artifact_registry_repository" "images" {
 Add `docker_config { immutable_tags = true }` if you want tags to be immutable — declaring the
 block with `false` is a no-op the provider does not send, and it will read back as drift.
 
-`format = "NPM"` fails with `artifact-format`, and
-`mode = "REMOTE_REPOSITORY"` with `artifact-mode` — both before an apply against real S3NS
-would have.
+`format = "MAVEN"` fails with `artifact-format`, and `format = "APT"` with
+`mode = "REMOTE_REPOSITORY"` fails with `artifact-mode` — both before an apply against real
+S3NS would have. `format = "DOCKER"` or `"NPM"` with a `remote_repository_config` block is
+accepted.
 
 The resulting repository is reachable at
 `u-france-east1-docker.s3nsregistry.fr/docs-demo-project/docs-images`.

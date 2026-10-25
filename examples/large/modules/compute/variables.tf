@@ -14,12 +14,12 @@ variable "instance_count" {
 }
 
 variable "machine_type" {
-  description = "Machine type. Cloud de Confiance offers C3, M3 and one Edge A3 only."
+  description = "Machine type. Cloud de Confiance offers C4, C3, M3 and A3 only."
   type        = string
 
   validation {
-    condition     = can(regex("^(c3|m3|a3)-", var.machine_type))
-    error_message = "Only the C3, M3 and Edge A3 series exist in Cloud de Confiance."
+    condition     = can(regex("^(c4|c3|m3|a3)-", var.machine_type))
+    error_message = "Only the C4, C3, M3 and A3 series exist in Cloud de Confiance."
   }
 }
 

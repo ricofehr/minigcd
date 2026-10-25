@@ -74,9 +74,9 @@ GCP emulator.
 
 | Choice in the examples | Why it could not be otherwise |
 |---|---|
-| `c3-standard-4` / `c3-standard-8` | C3, M3 and one Edge A3 machine type are the entire catalogue — no E2, no N2 (`machine-type`) |
+| `c3-standard-4` / `c3-standard-8` | C4, C3, M3 and the A3 GPU types are the entire catalogue — no E2, no N2 (`machine-type`) |
 | `hyperdisk-balanced` everywhere | the only block storage type; `pd-ssd` and `pd-balanced` do not exist (`disk-type`) |
-| no Spot or preemptible instances | no cost-saving provisioning model is offered at all (`cost-optimization`) |
+| no preemptible instances | preemptible VMs do not exist; Spot does, but these examples keep the default STANDARD model (`cost-optimization`) |
 | Shielded VM, not Confidential VM | Confidential VM is not available; Shielded VM is the hardening option (`confidential`) |
 | every VPC created explicitly | Cloud de Confiance creates no `default` network (`default-network`) |
 | every load-balancer resource regional | there is no global load balancer — no global backend service, url map, target proxy or forwarding rule (`load-balancer-scope`) |
@@ -164,15 +164,14 @@ Terraform limitations" in the [root README](../README.md).
   the universe domain and discards `iam_custom_endpoint` — the request would leave your
   machine for the real `iam.s3nsapis.fr` instead of reaching the emulator. IAM *bindings* are
   generated resources and work normally, which is why the `iam` module is only bindings.
-- **The provider is pinned to `~> 7.0`**, not the `~> 6.0` of `tests/tofu/`. The regional
+- **The provider needs 7.x or later** (both the examples and `tests/tofu/` pin `~> 8.0`). The regional
   backend service only gained a `security_policy` argument in 7.x, and without it Cloud Armor
   cannot be attached to a regional load balancer from HCL at all.
 
 Two more differences worth knowing about:
 
 - **No autoscaler.** The large example's group runs at a fixed size: minis3ns has no
-  `autoscalers` collection, and Cloud de Confiance sells no cost-saving provisioning model to
-  scale into anyway.
+  `autoscalers` collection.
 - **Nothing boots.** The emulator is a control plane. The VMs have no operating system, the
   GKE cluster has no Kubernetes API behind it, and no PostgreSQL listens on the Cloud SQL
   address. What these examples exercise is every API call a real deployment makes, and every

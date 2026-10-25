@@ -63,6 +63,7 @@ class TestHardwareCatalogue:
         assert "c3-standard-4" in names
         assert "m3-ultramem-32" in names
         assert "a3-edgegpu-8g-nolssd" in names
+        assert {"c4-standard-8", "c4-highmem-288", "a3-highgpu-1g-nolssd"} <= names
         assert not any(name.startswith(("e2-", "n1-", "n2-", "t2a-")) for name in names)
 
     def test_machine_type_reports_real_cpu_and_memory(self, client):
@@ -108,6 +109,28 @@ class TestHardwareCatalogue:
 
     def test_unknown_image_family(self, client):
         assert client.get(f"{BASE}/global/images/family/nope-42").status_code == 404
+
+    @pytest.mark.parametrize("project", ["s3ns-system:debian-cloud", "debian-cloud"])
+    def test_public_family_reads_back_under_the_project_it_was_asked_for(self, client, project):
+        body = client.get(f"/compute/v1/projects/{project}/global/images/family/debian-12").json()
+        assert body["name"].startswith("debian-12-")
+        assert f"/projects/{project}/global/images/" in body["selfLink"]
+
+    def test_public_images_default_to_the_documented_project(self, client):
+        body = client.get(f"{BASE}/global/images/family/debian-12").json()
+        assert "/projects/s3ns-system:debian-cloud/global/images/" in body["selfLink"]
+
+    @pytest.mark.parametrize("project", ["s3ns-system:debian-cloud", "debian-cloud"])
+    def test_disk_from_a_family_keeps_the_image_project_form(self, client, project):
+        client.post(
+            f"{BASE}/zones/{ZONE}/disks",
+            json={
+                "name": "boot-1",
+                "sourceImage": f"projects/{project}/global/images/family/debian-12",
+            },
+        )
+        disk = client.get(f"{BASE}/zones/{ZONE}/disks/boot-1").json()
+        assert f"/projects/{project}/global/images/debian-12-" in disk["sourceImage"]
 
 
 class TestNetworks:

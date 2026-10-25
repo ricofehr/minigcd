@@ -1,8 +1,8 @@
 # The application tier: one VM, and the unmanaged instance group that exposes it.
 #
-# Every hardware choice here is forced by Cloud de Confiance rather than preferred: C3 and M3
-# are the only machine series, Hyperdisk Balanced is the only disk type, and no cost-saving
-# provisioning model (Spot, preemptible) is offered at all.
+# Every hardware choice here is forced by Cloud de Confiance rather than preferred: C4, C3, M3
+# and A3 are the only machine series, Hyperdisk Balanced is the only disk type, and
+# preemptible VMs do not exist (Spot does, but the default STANDARD model is kept here).
 
 # Resolve the family to the image it currently points at, and deploy that. Naming the family
 # inline would let the same configuration produce a different machine on each apply; this way

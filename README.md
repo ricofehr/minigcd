@@ -22,7 +22,7 @@ part that breaks deployments:
 | Project ids | `demo-project` | `s3ns:demo-project` |
 | SA emails | `…@p.iam.gserviceaccount.com` | `…@p.s3ns.iam.gserviceaccount.com` |
 | Identity | Cloud Identity | Workforce / Workload Identity Federation only |
-| Catalog | ~200 products | ~35 products |
+| Catalog | ~200 products | ~45 products |
 
 Code that works against `googleapis.com` can still fail on S3NS — a multi-region bucket, a
 project id without the prefix, an API that Cloud de Confiance does not offer. minis3ns fails
@@ -49,11 +49,11 @@ The guardrails cover the S3NS restrictions that bite in practice:
 | `project-prefix` | project ids missing the `s3ns:` universe prefix |
 | `catalog` | products Cloud de Confiance does not offer at all |
 | `service-usage` | calling an API the project has not enabled — the classic missing `gcloud services enable` |
-| `machine-type` | anything outside C3, M3 and the single Edge A3 type; names the S3NS equivalent |
+| `machine-type` | anything outside C4, C3, M3, the Edge A3 type and the four A3 High types; names the S3NS equivalent |
 | `disk-type` | any disk that is not Hyperdisk Balanced — no `pd-*` at all |
-| `accelerator` | GPUs other than H100, and H100 on anything but `a3-edgegpu-8g-nolssd`; TPUs |
+| `accelerator` | GPUs other than H100, and H100 on anything but the A3 Edge and A3 High types; TPUs |
 | `architecture` | Arm machine types and Arm image families |
-| `cost-optimization` | Spot and preemptible VMs — "no cost-saving features are available" |
+| `cost-optimization` | preemptible VMs — Spot VMs, their successor, are available |
 | `confidential` | Confidential VMs (Shielded VM is available and is the supported option) |
 | `default-network` | referring to a network that was never created — S3NS creates no `default` |
 | `cluster-mode` | GKE Standard clusters; Autopilot only |
@@ -65,7 +65,7 @@ The guardrails cover the S3NS restrictions that bite in practice:
 | `certificate-manager` | Google-managed SSL certificates; self-managed only |
 | `armor-tier` | Cloud Armor Enterprise: Adaptive Protection, bot-management rules, reCAPTCHA actions, edge and network-edge policies |
 | `ngfw-tier` | Cloud NGFW Enterprise: TLS inspection and security profile groups |
-| `interconnect-type` | Partner and Cross-Cloud Interconnect; Dedicated only |
+| `interconnect-type` | Cross-Cloud Interconnect; Dedicated and Partner only |
 | `kms-protection-level` | Cloud HSM and EKM — `SOFTWARE` is the only protection level, so `generateRandomBytes` is refused too |
 | `sql-engine` | Cloud SQL for SQL Server |
 | `sql-edition` | Cloud SQL Enterprise edition; Enterprise Plus only |
@@ -74,14 +74,14 @@ The guardrails cover the S3NS restrictions that bite in practice:
 | `sql-data-cache` | the Cloud SQL data cache |
 | `sql-iam-auth` | IAM database authentication for users and groups; service accounts only |
 | `sql-networking` | Cloud SQL private services access, PSC service automation, and PSC alongside a public IP; Private Service Connect only |
-| `artifact-format` | Artifact Registry formats other than Docker, Apt and Yum |
-| `artifact-mode` | remote and virtual repositories; standard only |
+| `artifact-format` | Artifact Registry formats other than Docker, NPM, Apt and Yum |
+| `artifact-mode` | remote and virtual Apt or Yum repositories; only Docker and NPM have them |
 | `artifact-cleanup` | Artifact Registry cleanup policies |
 | `federation-posix-username` | a workforce pool provider that does not map `google.posix_username` — optional on Google Cloud, required here or SSH breaks |
 | `dns-visibility` | public DNS zones; private only |
 | `vpc-sc-access-level` | standalone and custom access levels |
 | `vpc-sc-bridge` | service perimeter bridges — use ingress/egress rules |
-| `vpc-sc-service` | restricting an API outside the nineteen VPC-SC supports |
+| `vpc-sc-service` | restricting an API outside the twenty VPC-SC supports (Service Usage is not one of them) |
 | `vpc-sc-rule` | naming a service method, service account, identity group or VPC network in a perimeter rule |
 
 The Service Usage gate applies to projects you create **explicitly** (Terraform, `gcloud`,
@@ -117,8 +117,8 @@ minis3ns doctor                # check the setup
 minis3ns catalog               # what S3NS offers, and what is emulated
 ```
 
-A VM, the S3NS way — note that the network has to exist first, and that only C3, M3 and the
-Edge A3 machine types are accepted:
+A VM, the S3NS way — note that the network has to exist first, and that only C4, C3, M3 and
+the A3 machine types are accepted:
 
 ```bash
 P=s3ns:demo-project; B=localhost:4599/compute/v1/projects/$P
@@ -164,8 +164,28 @@ curl -X POST $B/zones/u-france-east1-a/instances \
 | Cloud DNS v1 | `dns` | private managed zones, record sets, changes, server and response policies |
 | Service Directory v1 | `servicedirectory` | namespaces, services, endpoints, `resolve`, IAM |
 
-**Every product in the Cloud de Confiance catalog is emulated.** `minis3ns catalog` reports
-no `planned` rows.
+### Catalogued, not yet emulated
+
+S3NS added these to its catalog in October 2026. minis3ns knows them, so enabling one through
+Service Usage succeeds and the `catalog` rule no longer calls them unavailable. Calls to them
+answer **501 `UNIMPLEMENTED`**, and `minis3ns tf-provider` / `gcloud-config` generate no
+endpoint for them yet.
+
+| Product | Endpoint |
+|---|---|
+| Bigtable | `bigtableadmin` |
+| Cloud Quotas | `cloudquotas` |
+| Cloud Run | `run` |
+| Filestore | `file` |
+| Gemini Enterprise Agent Platform | `aiplatform` |
+| Managed Service for Apache Airflow | `composer` |
+| Managed Service for Apache Spark | `dataproc` |
+| Secret Manager | `secretmanager` |
+| Storage Transfer Service | `storagetransfer` |
+| Essential Contacts | `essentialcontacts` |
+
+Essential Contacts is not on the S3NS products page, but it is one of the twenty services a
+VPC Service Controls perimeter can restrict, so it needs an endpoint to name.
 
 📖 **[`documentation/`](documentation/README.md) has a page per service** — what it is, what
 Cloud de Confiance changes about it, what minis3ns actually implements and where it stops, and
@@ -423,13 +443,12 @@ client library or `curl` for them, and see the service page in
 
 Two more, which shape a configuration rather than blocking one:
 
-- **Cloud Armor on a regional load balancer needs provider `~> 7.0`.** `security_policy` on
+- **Cloud Armor on a regional load balancer needs provider 7.x or later.** `security_policy` on
   `google_compute_region_backend_service` does not exist in 6.x, and the global backend
-  service that does have it is refused by the `load-balancer-scope` rule. `tests/tofu/` pins
-  `~> 6.0`; [`examples/`](examples/README.md) pins `~> 7.0` for exactly this reason.
+  service that does have it is refused by the `load-balancer-scope` rule. Both `tests/tofu/` and
+  [`examples/`](examples/README.md) pin `~> 8.0`.
 - **No autoscaler.** `google_compute_autoscaler` has no collection to talk to — a managed
-  instance group runs at a fixed size. Cloud de Confiance sells no cost-saving provisioning
-  model to scale into anyway.
+  instance group runs at a fixed size.
 
 ## Security
 

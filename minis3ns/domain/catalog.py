@@ -437,6 +437,22 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
         # every configuration fail with "an argument named ... is not expected here".
         gcloud_override="servicedirectory",
     ),
+    # --- Catalogued, not yet emulated ---------------------------------------------------
+    # On the S3NS products list since the 2026-10 refresh. Listing them stops the `catalog`
+    # rule from calling them unavailable; until their use cases exist, calls answer 501. No
+    # Terraform or gcloud endpoint is generated for them, because nothing would answer it.
+    _svc("bigtableadmin", "Bigtable", versions=("v2",), category="Databases"),
+    _svc("cloudquotas", "Cloud Quotas", category="Access and resource management"),
+    _svc("run", "Cloud Run", versions=("v2",), category="Compute"),
+    _svc("file", "Filestore", category="Storage"),
+    _svc("aiplatform", "Gemini Enterprise Agent Platform", category="AI and machine learning"),
+    _svc("composer", "Managed Service for Apache Airflow", category="Data analytics"),
+    _svc("dataproc", "Managed Service for Apache Spark", category="Data analytics"),
+    _svc("secretmanager", "Secret Manager", category="Security"),
+    _svc("storagetransfer", "Storage Transfer Service", category="Storage"),
+    # Not on the products page, but one of the twenty services a VPC-SC perimeter can
+    # restrict, which needs an endpoint to name.
+    _svc("essentialcontacts", "Essential Contacts", category="Access and resource management"),
 )
 
 PRODUCTS: tuple[Product, ...] = (

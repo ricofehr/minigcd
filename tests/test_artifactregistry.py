@@ -1,4 +1,4 @@
-"""Artifact Registry — control plane only, three formats, standard repositories."""
+"""Artifact Registry — control plane only, four formats, remote and virtual for Docker and NPM."""
 
 from __future__ import annotations
 
@@ -107,15 +107,19 @@ class TestPackagesAndTags:
 
 
 class TestS3nsRestrictions:
-    @pytest.mark.parametrize("repository_format", ["DOCKER", "APT", "YUM"])
-    def test_the_three_available_formats(self, client, repository_format):
+    @pytest.mark.parametrize("repository_format", ["DOCKER", "NPM", "APT", "YUM"])
+    def test_the_four_available_formats(self, client, repository_format):
         response = client.post(
             f"{BASE}/repositories?repositoryId=repo-{repository_format.lower()}",
             json={"format": repository_format},
         )
         assert response.status_code == 200
+        repository = response.json()["response"]
+        assert repository["registryUri"].startswith(
+            f"u-france-east1-{repository_format.lower()}.s3nsregistry.fr/"
+        )
 
-    @pytest.mark.parametrize("repository_format", ["NPM", "MAVEN", "PYTHON", "GO", "KFP"])
+    @pytest.mark.parametrize("repository_format", ["MAVEN", "PYTHON", "GO", "KFP"])
     def test_other_formats_are_refused(self, client, repository_format):
         response = client.post(
             f"{BASE}/repositories?repositoryId=repo-x", json={"format": repository_format}
@@ -123,12 +127,59 @@ class TestS3nsRestrictions:
         assert response.status_code == 400
         assert response.json()["error"]["details"][0]["rule"] == "artifact-format"
 
-    @pytest.mark.parametrize("mode", ["REMOTE_REPOSITORY", "VIRTUAL_REPOSITORY"])
-    def test_only_standard_repositories_exist(self, client, mode):
+    @pytest.mark.parametrize("repository_format", ["DOCKER", "NPM"])
+    @pytest.mark.parametrize(
+        ("mode", "config"),
+        [
+            ("REMOTE_REPOSITORY", "remoteRepositoryConfig"),
+            ("VIRTUAL_REPOSITORY", "virtualRepositoryConfig"),
+        ],
+    )
+    def test_docker_and_npm_have_remote_and_virtual_repositories(
+        self, client, repository_format, mode, config
+    ):
         response = client.post(
-            f"{BASE}/repositories?repositoryId=repo-x", json={"format": "DOCKER", "mode": mode}
+            f"{BASE}/repositories?repositoryId=repo-x",
+            json={"format": repository_format, "mode": mode, config: {"description": "up"}},
         )
-        assert response.json()["error"]["details"][0]["rule"] == "artifact-mode"
+        assert response.status_code == 200
+        repository = response.json()["response"]
+        assert repository["mode"] == mode
+        assert repository[config] == {"description": "up"}
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"format": "DOCKER", "mode": "REMOTE_REPOSITORY"},
+            {"format": "DOCKER", "remoteRepositoryConfig": {"description": "up"}},
+            {"format": "NPM", "mode": "REMOTE_REPOSITORY", "virtualRepositoryConfig": {}},
+        ],
+    )
+    def test_the_config_block_must_match_the_mode(self, client, payload):
+        response = client.post(f"{BASE}/repositories?repositoryId=repo-x", json=payload)
+        assert response.status_code == 400
+        assert response.json()["error"]["status"] == "INVALID_ARGUMENT"
+
+    def test_a_virtual_repository_config_can_be_patched(self, client):
+        client.post(
+            f"{BASE}/repositories?repositoryId=npm-virtual",
+            json={"format": "NPM", "mode": "VIRTUAL_REPOSITORY", "virtualRepositoryConfig": {}},
+        )
+        policies = {"upstreamPolicies": [{"id": "a", "repository": "r1", "priority": 1}]}
+        client.patch(f"{BASE}/repositories/npm-virtual", json={"virtualRepositoryConfig": policies})
+        repository = client.get(f"{BASE}/repositories/npm-virtual").json()
+        assert repository["virtualRepositoryConfig"] == policies
+
+    @pytest.mark.parametrize("repository_format", ["APT", "YUM"])
+    @pytest.mark.parametrize("mode", ["REMOTE_REPOSITORY", "VIRTUAL_REPOSITORY"])
+    def test_apt_and_yum_are_standard_only(self, client, repository_format, mode):
+        response = client.post(
+            f"{BASE}/repositories?repositoryId=repo-x",
+            json={"format": repository_format, "mode": mode},
+        )
+        error = response.json()["error"]
+        assert error["details"][0]["rule"] == "artifact-mode"
+        assert "STANDARD_REPOSITORY" in error["message"]
 
     def test_cleanup_policies_are_refused(self, client):
         response = client.post(
@@ -144,8 +195,8 @@ class TestS3nsRestrictions:
         assert response.json()["error"]["details"][0]["rule"] == "artifact-cleanup"
 
     def test_the_format_is_refused_when_sent_as_an_enum_number(self, client):
-        """``google-cloud-artifact-registry`` sends ``3`` for NPM, not ``"NPM"``."""
-        response = client.post(f"{BASE}/repositories?repositoryId=repo-x", json={"format": 3})
+        """``google-cloud-artifact-registry`` sends ``2`` for Maven, not ``"MAVEN"``."""
+        response = client.post(f"{BASE}/repositories?repositoryId=repo-x", json={"format": 2})
         assert response.status_code == 400
         assert response.json()["error"]["details"][0]["rule"] == "artifact-format"
 
@@ -154,9 +205,9 @@ class TestS3nsRestrictions:
         assert response.status_code == 200
         assert response.json()["response"]["format"] == "DOCKER"
 
-    def test_a_remote_mode_as_an_enum_number_is_refused(self, client):
+    def test_a_remote_apt_mode_as_an_enum_number_is_refused(self, client):
         response = client.post(
-            f"{BASE}/repositories?repositoryId=repo-y", json={"format": 1, "mode": 3}
+            f"{BASE}/repositories?repositoryId=repo-y", json={"format": 5, "mode": 3}
         )
         assert response.json()["error"]["details"][0]["rule"] == "artifact-mode"
 

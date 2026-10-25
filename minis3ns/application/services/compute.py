@@ -419,13 +419,15 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
     # --- images and snapshots -----------------------------------------------------------
     def list_images(self, project_id: str) -> list[dict[str, Any]]:
         """Public S3NS images plus anything the project created itself."""
-        catalogued = [self._image_resource(family) for family in machines.IMAGE_FAMILIES]
+        catalogued = [
+            self._image_resource(family, project_id) for family in machines.IMAGE_FAMILIES
+        ]
         return catalogued + self._scan(IMAGES, project_id)
 
     def get_image(self, project_id: str, name: str) -> dict[str, Any]:
         for family in machines.IMAGE_FAMILIES:
             if family.name == name:
-                return self._image_resource(family)
+                return self._image_resource(family, project_id)
         image = self.deps.store.get(IMAGES, f"{project_id}/{name}")
         if image is None:
             raise NotFound(f"The resource 'images/{name}' was not found")
@@ -434,7 +436,7 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
     def get_image_from_family(self, project_id: str, family: str) -> dict[str, Any]:
         known = machines.image_family(family)
         if known is not None:
-            return self._image_resource(known)
+            return self._image_resource(known, project_id)
         for image in self._scan(IMAGES, project_id):
             if image.get("family") == family:
                 return image
@@ -597,12 +599,7 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
             "disks": disks,
             "metadata": as_dict(payload, "metadata", {"kind": "compute#metadata", "items": []}),
             "serviceAccounts": as_list(payload, "serviceAccounts"),
-            "scheduling": {
-                "automaticRestart": True,
-                "onHostMaintenance": "MIGRATE",
-                "provisioningModel": "STANDARD",
-                **as_dict(payload, "scheduling"),
-            },
+            "scheduling": _scheduling(as_dict(payload, "scheduling")),
             "shieldedInstanceConfig": {
                 "enableSecureBoot": False,
                 "enableVtpm": True,
@@ -775,7 +772,9 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
         machine_type_name = _short(as_str(properties, "machineType"))
         if machine_type_name:
             self.deps.parity.check_machine_type(machine_type_name)
-        self.deps.parity.check_scheduling(as_dict(properties, "scheduling"))
+        scheduling = as_dict(properties, "scheduling")
+        self.deps.parity.check_scheduling(scheduling)
+        _require_spot_terminates(scheduling)
         self.deps.parity.check_confidential(as_dict(properties, "confidentialInstanceConfig"))
         for accelerator in as_dict_list(properties, "guestAccelerators"):
             self.deps.parity.check_accelerator(
@@ -1131,7 +1130,8 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
             "selfLink": self._link(project_id, f"zones/{zone}/diskTypes/{disk.name}"),
         }
 
-    def _image_resource(self, family: machines.ImageFamily) -> dict[str, Any]:
+    def _image_resource(self, family: machines.ImageFamily, project_id: str) -> dict[str, Any]:
+        project = family.project_as_requested(project_id)
         return {
             "kind": "compute#image",
             "id": _numeric_id(family.name),
@@ -1142,7 +1142,7 @@ class ComputeService(LoadBalancingMixin, HybridConnectivityMixin):
             "diskSizeGb": "10",
             "status": "READY",
             "selfLink": self.deps.link_for(
-                "compute", f"/compute/v1/projects/{family.project}/global/images/{family.name}"
+                "compute", f"/compute/v1/projects/{project}/global/images/{family.name}"
             ),
         }
 
@@ -1392,6 +1392,37 @@ def _required_name(payload: dict[str, Any]) -> str:
 
 def _generated_disk_name(instance_name: str, index: int) -> str:
     return instance_name if index == 0 else f"{instance_name}-disk-{index}"
+
+
+def _scheduling(requested: dict[str, Any]) -> dict[str, Any]:
+    """Fill the scheduling defaults Compute Engine applies to the requested provisioning model.
+
+    A Spot VM cannot live-migrate or restart itself, so it defaults to ``TERMINATE`` and no
+    automatic restart; a standard VM migrates and restarts.
+    """
+    spot = str(requested.get("provisioningModel") or "").upper() == "SPOT"
+    return {
+        "automaticRestart": not spot,
+        "onHostMaintenance": "TERMINATE" if spot else "MIGRATE",
+        "provisioningModel": "STANDARD",
+        **requested,
+    }
+
+
+def _require_spot_terminates(scheduling: dict[str, Any]) -> None:
+    """Compute Engine refuses a Spot VM that asks to live-migrate or to restart itself."""
+    if str(scheduling.get("provisioningModel") or "").upper() != "SPOT":
+        return
+    if str(scheduling.get("onHostMaintenance") or "TERMINATE").upper() != "TERMINATE":
+        raise InvalidArgument(
+            "Invalid value for field 'scheduling.onHostMaintenance': Spot VMs must use "
+            "'TERMINATE'."
+        )
+    if scheduling.get("automaticRestart"):
+        raise InvalidArgument(
+            "Invalid value for field 'scheduling.automaticRestart': Spot VMs cannot restart "
+            "automatically."
+        )
 
 
 def _project_of(reference: str, fallback: str) -> str:

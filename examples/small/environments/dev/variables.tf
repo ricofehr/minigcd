@@ -57,7 +57,7 @@ variable "app_port" {
 }
 
 variable "machine_type" {
-  description = "Machine type; C3, M3 and one Edge A3 are the whole catalogue."
+  description = "Machine type; C4, C3, M3 and A3 are the whole catalogue."
   type        = string
   default     = "c3-standard-4"
 }
@@ -69,9 +69,9 @@ variable "boot_image_family" {
 }
 
 variable "boot_image_project" {
-  description = "Project publishing the boot image family."
+  description = "Project publishing the boot image family; S3NS documents the s3ns-system: form."
   type        = string
-  default     = "debian-cloud"
+  default     = "s3ns-system:debian-cloud"
 }
 
 variable "boot_disk_gb" {
