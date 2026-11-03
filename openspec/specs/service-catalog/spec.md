@@ -11,7 +11,7 @@ The catalog SHALL include every product listed under "Available Services" on `ht
 
 #### Scenario: New product appears in the catalog listing
 - **WHEN** `minis3ns catalog` is run
-- **THEN** the ten products added since the previous snapshot are listed and marked as not emulated: Bigtable, Cloud Quotas, Cloud Run, Filestore, Gemini Enterprise Agent Platform, Managed Service for Apache Airflow, Managed Service for Apache Spark, Secret Manager, Storage Transfer Service, and Essential Contacts (from the VPC-SC list)
+- **THEN** Cloud Quotas, Cloud Run, Filestore, Managed Service for Apache Airflow, Secret Manager, Storage Transfer Service and Essential Contacts are listed as emulated, and Bigtable, Gemini Enterprise Agent Platform and Managed Service for Apache Spark are listed as not emulated
 
 #### Scenario: Enabling a newly catalogued product
 - **WHEN** a project enables `secretmanager.s3nsapis.fr` through Service Usage
@@ -26,6 +26,10 @@ A request to a catalogued product whose availability is planned SHALL return HTT
 
 #### Scenario: Calling Secret Manager
 - **WHEN** a client sends `GET /secretmanager/v1/projects/s3ns:demo-project/secrets`
+- **THEN** the response is 200, now that Secret Manager is emulated
+
+#### Scenario: Calling Bigtable
+- **WHEN** a client sends `GET /bigtableadmin/v2/projects/s3ns:demo-project/instances`
 - **THEN** the response is 501 `UNIMPLEMENTED`
 
 ### Requirement: Generated client configuration covers only emulated products
@@ -33,4 +37,4 @@ The generated Terraform provider block and gcloud overrides SHALL point endpoint
 
 #### Scenario: Terraform provider block
 - **WHEN** `minis3ns tf-provider` is run
-- **THEN** the output has no `secret_manager_custom_endpoint` while Secret Manager is planned
+- **THEN** the output has no `bigtable_custom_endpoint` while Bigtable is planned, and has `cloud_run_v2_custom_endpoint` and `secret_manager_custom_endpoint` now that those products are emulated
