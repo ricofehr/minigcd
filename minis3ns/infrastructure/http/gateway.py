@@ -85,14 +85,20 @@ class Gateway:
     ) -> None:
         """Apply the Service Usage parity rule when the request names a project.
 
-        The project appears in the path for most APIs but in a ``?project=`` query parameter
-        for Cloud Storage, so both are consulted. Requests that name no project cannot be
-        gated, and gating Service Usage itself would make a disabled API impossible to
-        re-enable.
+        The project appears in the path for most APIs, inside a whole resource name for the
+        ``{name=**}`` routes, in a ``?project=`` query parameter for Cloud Storage and in
+        ``?projectId=`` for Storage Transfer, so all are consulted. Requests that name no
+        project cannot be gated, and gating Service Usage itself would make a disabled API
+        impossible to re-enable.
         """
         if service.key in UNGATED_SERVICES:
             return
-        project_id = params.get("project") or request.query_params.get("project", "")
+        project_id = (
+            params.get("project")
+            or _project_of_resource(params)
+            or request.query_params.get("project", "")
+            or request.query_params.get("projectId", "")
+        )
         if not project_id or project_id == "-":
             return
         self.context.require_service_enabled(project_id, service)
@@ -141,3 +147,12 @@ def _log_startup(context: Context) -> None:
             "parity=%s: S3NS restrictions will not fail requests",
             context.settings.parity.value,
         )
+
+
+def _project_of_resource(params: dict[str, str]) -> str:
+    """``projects/p/...`` in a ``{name=**}``, ``{parent=**}`` or ``{resource=**}`` capture."""
+    for key in ("name", "parent", "resource"):
+        parts = params.get(key, "").split("/")
+        if len(parts) > 1 and parts[0] == "projects":
+            return parts[1]
+    return ""

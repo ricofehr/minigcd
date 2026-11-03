@@ -16,19 +16,26 @@ from .application.services.bigquery import BigQueryService
 from .application.services.bigquery import schema_name as bigquery_schema_name
 from .application.services.bigqueryreservation import BigQueryReservationService
 from .application.services.cloudkms import CloudKmsService
+from .application.services.cloudquotas import CloudQuotasService
+from .application.services.composer import ComposerService
 from .application.services.compute import ComputeService
 from .application.services.container import ContainerService
 from .application.services.discovery import DiscoveryService
 from .application.services.dns import CloudDnsService
+from .application.services.essentialcontacts import EssentialContactsService
+from .application.services.filestore import FilestoreService
 from .application.services.iam import IamService
 from .application.services.observability import LoggingService, MonitoringService
 from .application.services.orgpolicy import OrgPolicyService
 from .application.services.pubsub import PubSubService
 from .application.services.resourcemanager import ResourceManagerService
+from .application.services.run import RunService
+from .application.services.secretmanager import SecretManagerService
 from .application.services.servicedirectory import ServiceDirectoryService
 from .application.services.serviceusage import ServiceUsageService
 from .application.services.sqladmin import CloudSqlService
 from .application.services.storage import StorageService
+from .application.services.storagetransfer import StorageTransferService
 from .application.services.sts import StsService
 from .config import Settings
 from .domain.catalog import ServiceDescriptor
@@ -70,6 +77,13 @@ class Context:
     accessapproval: AccessApprovalService
     biglake: BigLakeService
     discovery: DiscoveryService
+    run: RunService
+    composer: ComposerService
+    file: FilestoreService
+    storagetransfer: StorageTransferService
+    cloudquotas: CloudQuotasService
+    essentialcontacts: EssentialContactsService
+    secretmanager: SecretManagerService
 
     objects: ObjectStore
     sql: SqlEngine
@@ -169,4 +183,11 @@ def build_context(settings: Settings | None = None) -> Context:
         accessapproval=AccessApprovalService(deps),
         biglake=BigLakeService(deps),
         discovery=DiscoveryService(deps),
+        run=RunService(deps),
+        composer=ComposerService(deps),
+        file=FilestoreService(deps),
+        storagetransfer=StorageTransferService(deps),
+        cloudquotas=CloudQuotasService(deps),
+        essentialcontacts=EssentialContactsService(deps),
+        secretmanager=SecretManagerService(deps),
     )

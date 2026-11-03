@@ -273,3 +273,187 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     issuer_uri = "https://token.actions.githubusercontent.com"
   }
 }
+
+# --- Products of the 2026-10 catalog refresh -----------------------------------------------
+# Each mirrors what the infra-modules repository's module for it sends, so a field the
+# emulator forgets to return shows up here as drift before it does there.
+
+data "google_client_config" "current" {}
+
+resource "google_cloud_run_v2_service" "web" {
+  name                = "tf-web"
+  location            = "u-france-east1"
+  deletion_protection = false
+
+  template {
+    execution_environment = "EXECUTION_ENVIRONMENT_GEN2"
+    containers {
+      image = "u-france-east1-docker.pkg.dev/s3ns:demo-project/apps/web:1"
+      env {
+        name  = "LOG_LEVEL"
+        value = "info"
+      }
+    }
+    scaling {
+      min_instance_count = 1
+      max_instance_count = 3
+    }
+    vpc_access {
+      egress = "PRIVATE_RANGES_ONLY"
+      network_interfaces {
+        network    = google_compute_network.vpc.name
+        subnetwork = google_compute_subnetwork.subnet.name
+      }
+    }
+  }
+}
+
+resource "google_cloud_run_v2_service_iam_member" "invoker" {
+  name     = google_cloud_run_v2_service.web.name
+  location = google_cloud_run_v2_service.web.location
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:ci@demo-project.s3ns.iam.gserviceaccount.com"
+}
+
+resource "google_cloud_run_v2_job" "batch" {
+  name                = "tf-batch"
+  location            = "u-france-east1"
+  deletion_protection = false
+
+  template {
+    task_count  = 2
+    parallelism = 1
+    template {
+      max_retries = 1
+      timeout     = "600s"
+      containers {
+        image = "u-france-east1-docker.pkg.dev/s3ns:demo-project/apps/batch:1"
+      }
+    }
+  }
+}
+
+resource "google_secret_manager_secret" "api_key" {
+  secret_id = "tf-api-key"
+  labels    = { env = "test" }
+  replication {
+    auto {}
+  }
+  rotation {
+    rotation_period    = "7776000s"
+    next_rotation_time = "2030-01-01T00:00:00Z"
+  }
+  topics {
+    name = google_pubsub_topic.events.id
+  }
+}
+
+resource "google_secret_manager_secret_version" "api_key" {
+  secret      = google_secret_manager_secret.api_key.id
+  secret_data = "not-a-real-secret"
+}
+
+resource "google_secret_manager_regional_secret" "token" {
+  secret_id = "tf-token"
+  location  = "u-france-east1"
+}
+
+resource "google_filestore_instance" "files" {
+  name     = "tf-files"
+  location = "u-france-east1"
+  tier     = "REGIONAL"
+
+  file_shares {
+    name        = "share1"
+    capacity_gb = 1024
+    nfs_export_options {
+      ip_ranges   = ["10.30.0.0/24"]
+      access_mode = "READ_WRITE"
+      squash_mode = "NO_ROOT_SQUASH"
+    }
+  }
+
+  networks {
+    network = google_compute_network.vpc.name
+    modes   = ["MODE_IPV4"]
+  }
+
+  deletion_protection_enabled = false
+}
+
+resource "google_composer_environment" "airflow" {
+  name   = "tf-airflow"
+  region = "u-france-east1"
+
+  config {
+    environment_size = "ENVIRONMENT_SIZE_LARGE"
+    resilience_mode  = "HIGH_RESILIENCE"
+
+    software_config {
+      image_version = "composer-3-airflow-2.11.1-build.22"
+    }
+
+    node_config {
+      network    = google_compute_network.vpc.id
+      subnetwork = google_compute_subnetwork.subnet.id
+    }
+  }
+}
+
+resource "google_storage_transfer_agent_pool" "onprem" {
+  name         = "tf-onprem"
+  display_name = "On-premises file servers"
+  bandwidth_limit {
+    limit_mbps = "500"
+  }
+}
+
+resource "google_storage_transfer_job" "nightly" {
+  description = "Copy new objects every night"
+
+  transfer_spec {
+    gcs_data_source {
+      bucket_name = google_storage_bucket.assets.name
+      path        = "export/"
+    }
+    gcs_data_sink {
+      bucket_name = google_storage_bucket.assets.name
+      path        = "import/"
+    }
+  }
+
+  schedule {
+    schedule_start_date {
+      year  = 2026
+      month = 12
+      day   = 1
+    }
+    start_time_of_day {
+      hours   = 2
+      minutes = 0
+      seconds = 0
+      nanos   = 0
+    }
+  }
+}
+
+resource "google_essential_contacts_contact" "security" {
+  parent                              = "projects/${data.google_client_config.current.project}"
+  email                               = "secops@example.fr"
+  language_tag                        = "fr"
+  notification_category_subscriptions = ["SECURITY", "TECHNICAL"]
+}
+
+resource "google_cloud_quotas_quota_preference" "cpus" {
+  parent        = "projects/${data.google_client_config.current.project}"
+  name          = "tf-cpus"
+  service       = "compute.googleapis.com"
+  quota_id      = "CPUS-per-project-region"
+  dimensions    = { region = "u-france-east1" }
+  justification = "Cap the compute footprint of the sandbox project"
+  contact_email = "ops@example.fr"
+
+  quota_config {
+    preferred_value = 64
+  }
+}

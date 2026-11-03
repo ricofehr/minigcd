@@ -23,6 +23,7 @@ from typing import Any
 
 from ...domain.errors import AlreadyExists, InvalidArgument, NotFound
 from ...domain.names import numeric_id, validate_federation_id
+from ...domain.operation import done_operation
 from ..payload import as_bool, as_dict, as_str
 from .base import ServiceDeps
 
@@ -487,8 +488,8 @@ def _operation(resource: dict[str, Any], message: str) -> dict[str, Any]:
     ``@type`` and the operation name both matter: a client decodes ``response`` by the first,
     and polls the second when it does not trust ``done``.
     """
-    return {
-        "name": f"{resource['name']}/operations/done",
-        "done": True,
-        "response": {"@type": f"type.googleapis.com/google.iam.v1.{message}", **resource},
-    }
+    return done_operation(
+        f"{resource['name']}/operations/done",
+        resource,
+        f"type.googleapis.com/google.iam.v1.{message}",
+    )

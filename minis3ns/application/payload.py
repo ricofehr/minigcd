@@ -8,7 +8,8 @@ of a client-supplied field goes through here so a bad type becomes ``INVALID_ARG
 
 from __future__ import annotations
 
-from typing import Any
+import copy
+from typing import Any, Iterable
 
 from ..domain.errors import InvalidArgument
 
@@ -136,3 +137,83 @@ def _kind(value: Any) -> str:
         float: "a number",
         type(None): "null",
     }.get(type(value), type(value).__name__)
+
+
+MAP_FIELDS = frozenset(
+    {
+        "labels",
+        "annotations",
+        "dimensions",
+        "pypiPackages",
+        "envVariables",
+        "airflowConfigOverrides",
+    }
+)
+"""Fields whose keys are user data. A mask path below one names a key, never a field, so it
+is not camel-cased: ``labels.my_label`` is the label ``my_label``."""
+
+
+def apply_update_mask(
+    resource: dict[str, Any],
+    payload: dict[str, Any],
+    update_mask: str,
+    protected: Iterable[str] = (),
+) -> dict[str, Any]:
+    """Patch ``resource`` with ``payload`` the way a Google ``PATCH ?updateMask=`` does.
+
+    Each mask path is followed field by field, so ``config.softwareConfig.imageVersion``
+    replaces that one value and leaves the rest of ``config`` alone; a path the body does not
+    carry clears that leaf only. Segments may be snake_case, as clients often send them.
+    Without a mask, every top-level field in the body replaces its namesake. ``protected``
+    top-level fields — the output-only and immutable ones — are never touched, whatever the
+    mask says.
+    """
+    paths = [path.strip() for path in update_mask.split(",") if path.strip()]
+    patched = copy.deepcopy(resource)
+    for path in paths or list(payload):
+        segments = _field_path(path)
+        if segments[0] in protected:
+            continue
+        value = _lookup(payload, segments)
+        if value is None:
+            _remove(patched, segments)
+        else:
+            _assign(patched, segments, copy.deepcopy(value))
+    return patched
+
+
+def _field_path(path: str) -> list[str]:
+    segments: list[str] = []
+    in_map = False
+    for segment in path.split("."):
+        segments.append(segment if in_map else _camel(segment))
+        in_map = in_map or segments[-1] in MAP_FIELDS
+    return segments
+
+
+def _lookup(source: Any, segments: list[str]) -> Any:
+    for segment in segments:
+        if not isinstance(source, dict):
+            return None
+        source = source.get(segment)
+    return source
+
+
+def _assign(target: dict[str, Any], segments: list[str], value: Any) -> None:
+    for segment in segments[:-1]:
+        if not isinstance(target.get(segment), dict):
+            target[segment] = {}
+        target = target[segment]
+    target[segments[-1]] = value
+
+
+def _remove(target: Any, segments: list[str]) -> None:
+    for segment in segments[:-1]:
+        target = target.get(segment) if isinstance(target, dict) else None
+    if isinstance(target, dict):
+        target.pop(segments[-1], None)
+
+
+def _camel(name: str) -> str:
+    head, *rest = name.split("_")
+    return head + "".join(part.capitalize() for part in rest)

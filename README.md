@@ -83,6 +83,22 @@ The guardrails cover the S3NS restrictions that bite in practice:
 | `vpc-sc-bridge` | service perimeter bridges — use ingress/egress rules |
 | `vpc-sc-service` | restricting an API outside the twenty VPC-SC supports (Service Usage is not one of them) |
 | `vpc-sc-rule` | naming a service method, service account, identity group or VPC network in a perimeter rule |
+| `run-accelerator` | GPUs on a Cloud Run service or job |
+| `run-execution-environment` | the first-generation Cloud Run execution environment |
+| `run-vpc-egress` | Serverless VPC Access connectors; Direct VPC egress only |
+| `run-iap` | Identity-Aware Proxy on a Cloud Run service |
+| `run-binary-authorization` | Binary Authorization on a Cloud Run service or job |
+| `run-service-name` | Cloud Run service names over 50 characters — URLs are deterministic `*.s3nsrun.fr` only |
+| `secret-replication` | user-managed Secret Manager replication; automatic, or a regional secret |
+| `filestore-tier` | every Filestore tier but `REGIONAL` |
+| `filestore-capacity` | a Filestore share outside 1 TiB – 9.75 TiB |
+| `filestore-networking` | Filestore private services access and PSC; direct peering only |
+| `composer-version` | Managed Airflow images other than Composer 3 |
+| `composer-size` | Managed Airflow sizes other than Large |
+| `composer-resilience` | Managed Airflow resilience modes other than high resilience |
+| `transfer-source` | Storage Transfer from Azure Blob Storage, URL lists or agentless Amazon S3 |
+| `transfer-event-driven` | event-driven Storage Transfer jobs |
+| `contacts-category` | the `TECHNICAL_INCIDENTS` Essential Contacts category |
 
 The Service Usage gate applies to projects you create **explicitly** (Terraform, `gcloud`,
 Resource Manager), which is where that failure actually bites. Projects the emulator
@@ -163,29 +179,29 @@ curl -X POST $B/zones/u-france-east1-a/instances \
 | Cloud KMS v1 | `cloudkms` | key rings, keys, versions — **encrypt/decrypt and sign are real cryptography** |
 | Cloud DNS v1 | `dns` | private managed zones, record sets, changes, server and response policies |
 | Service Directory v1 | `servicedirectory` | namespaces, services, endpoints, `resolve`, IAM |
+| Cloud Run v2 | `run` | services, jobs, `jobs:run` executions, IAM, deterministic `s3nsrun.fr` URLs |
+| Secret Manager v1 | `secretmanager` | global and regional secrets, versions with `:access`, IAM |
+| Filestore v1 | `file` | regional instances, operations |
+| Managed Airflow v1 | `composer` | Composer 3 environments, operations |
+| Storage Transfer v1 | `storagetransfer` | transfer jobs, agent pools |
+| Essential Contacts v1 | `essentialcontacts` | contacts on projects, folders and organizations |
+| Cloud Quotas v1 | `cloudquotas` | quota preferences, granted as asked |
 
 ### Catalogued, not yet emulated
 
-S3NS added these to its catalog in October 2026. minis3ns knows them, so enabling one through
-Service Usage succeeds and the `catalog` rule no longer calls them unavailable. Calls to them
-answer **501 `UNIMPLEMENTED`**, and `minis3ns tf-provider` / `gcloud-config` generate no
-endpoint for them yet.
+These three are in the S3NS catalog, so enabling one through Service Usage succeeds and the
+`catalog` rule does not call them unavailable. Calls to them answer **501 `UNIMPLEMENTED`**,
+and `minis3ns tf-provider` / `gcloud-config` generate no endpoint for them. S3NS offers no
+Terraform for Bigtable, and has published no differences page for the other two.
 
 | Product | Endpoint |
 |---|---|
 | Bigtable | `bigtableadmin` |
-| Cloud Quotas | `cloudquotas` |
-| Cloud Run | `run` |
-| Filestore | `file` |
 | Gemini Enterprise Agent Platform | `aiplatform` |
-| Managed Service for Apache Airflow | `composer` |
 | Managed Service for Apache Spark | `dataproc` |
-| Secret Manager | `secretmanager` |
-| Storage Transfer Service | `storagetransfer` |
-| Essential Contacts | `essentialcontacts` |
 
 Essential Contacts is not on the S3NS products page, but it is one of the twenty services a
-VPC Service Controls perimeter can restrict, so it needs an endpoint to name.
+VPC Service Controls perimeter can restrict, so it has an endpoint too.
 
 📖 **[`documentation/`](documentation/README.md) has a page per service** — what it is, what
 Cloud de Confiance changes about it, what minis3ns actually implements and where it stops, and
@@ -226,6 +242,9 @@ The same boundary applies to the newer services:
 | **Artifact Registry** | repositories, packages, versions, tags, IAM, registry URIs | **`docker push` will not work** — the Registry v2 blob protocol is out of scope |
 | **Cloud DNS** | zones, record sets and the transactional changes API | nothing resolves DNS |
 | **Cloud VPN / Interconnect** | tunnels report `ESTABLISHED`, attachments get link-local addresses | no packets move |
+| **Secret Manager** | versions store their payload, and `:access` returns it | nothing expires or rotates |
+| **Cloud Run, Filestore, Managed Airflow** | resources, URLs, operations; `jobs:run` records an execution | **no container, NFS server or Airflow runs** |
+| **Storage Transfer, Cloud Quotas** | jobs, agent pools, quota preferences | no data is copied; every quota is granted as asked |
 
 Cloud KMS destroys its key material on `POST /_minis3ns/reset`, like everything else. It is
 emulated key material in a development tool — see [Security](#security).
@@ -479,6 +498,10 @@ key version's resource name, so anyone who knows the name can decrypt, and asymm
 keys sit in the state store in plaintext. That is deliberate, so a persisted emulator can
 still decrypt what it encrypted before a restart. **Never encrypt anything real with it**, and
 never copy a ciphertext it produced into somewhere that matters.
+
+**Secret Manager is not a secret store either.** Secret versions keep their payload in the
+state store, in plaintext — with `--persist`, in `state.json`, which is written owner-only
+(`0600`) but not encrypted. Feed it placeholders, never a real credential.
 
 Pub/Sub **push subscriptions post to whatever `pushEndpoint` you configure**, with no
 domain-ownership check — that is inherent to emulating push locally, but it means a push

@@ -16,6 +16,7 @@ from enum import Enum
 from ..domain import catalog, machines
 from ..domain.errors import S3nsUnsupported
 from ..domain.universe import S3NS, Universe, has_project_prefix
+from .payload import as_bool, as_dict, as_dict_list, as_enum, as_int, as_list, as_str
 
 logger = logging.getLogger("minis3ns.parity")
 
@@ -97,6 +98,86 @@ VPC_SC_SUPPORTED_SERVICE_KEYS = frozenset(
 Catalog keys rather than endpoints, so the check still holds if the universe changes: the
 endpoint is derived from :class:`~minis3ns.domain.universe.Universe` where it is used.
 """
+
+
+RUN_SERVICE_NAME_MAX = 50
+"""Cloud de Confiance issues only deterministic URLs, which caps a service name at 50."""
+
+RUN_GEN1 = "EXECUTION_ENVIRONMENT_GEN1"
+RUN_EXECUTION_ENVIRONMENTS = {
+    0: "EXECUTION_ENVIRONMENT_UNSPECIFIED",
+    1: RUN_GEN1,
+    2: "EXECUTION_ENVIRONMENT_GEN2",
+}
+RUN_GPU_LIMIT = "nvidia.com/gpu"
+
+FILESTORE_TIERS = ("REGIONAL",)
+FILESTORE_CAPACITY_GB = (1024, 9984)
+"""The regional tier's range, 1 TiB to 9.75 TiB, in GiB."""
+
+FILESTORE_CONNECT_MODES = ("DIRECT_PEERING",)
+
+# Proto enum numbers, which the generated REST clients send instead of names
+# (``enum-encoding=int``). Read from the published google-cloud-* client libraries.
+FILESTORE_TIER_NUMBERS = {
+    0: "TIER_UNSPECIFIED",
+    1: "STANDARD",
+    2: "PREMIUM",
+    3: "BASIC_HDD",
+    4: "BASIC_SSD",
+    5: "HIGH_SCALE_SSD",
+    6: "ENTERPRISE",
+    7: "ZONAL",
+    8: "REGIONAL",
+}
+FILESTORE_CONNECT_MODE_NUMBERS = {
+    0: "CONNECT_MODE_UNSPECIFIED",
+    1: "DIRECT_PEERING",
+    2: "PRIVATE_SERVICE_ACCESS",
+}
+
+COMPOSER_IMAGE_PREFIX = "composer-3-"
+COMPOSER_ENVIRONMENT_SIZE = "ENVIRONMENT_SIZE_LARGE"
+COMPOSER_RESILIENCE_MODE = "HIGH_RESILIENCE"
+COMPOSER_SIZE_NUMBERS = {
+    0: "ENVIRONMENT_SIZE_UNSPECIFIED",
+    1: "ENVIRONMENT_SIZE_SMALL",
+    2: "ENVIRONMENT_SIZE_MEDIUM",
+    3: COMPOSER_ENVIRONMENT_SIZE,
+}
+COMPOSER_RESILIENCE_NUMBERS = {0: "RESILIENCE_MODE_UNSPECIFIED", 1: COMPOSER_RESILIENCE_MODE}
+
+TRANSFER_REFUSED_SOURCES = {
+    "azureBlobStorageDataSource": "Azure Blob Storage",
+    "httpDataSource": "a URL list",
+    "awsS3DataSource": "agentless Amazon S3",
+}
+"""Sources the Storage Transfer differences page lists as unavailable. Cloud Storage, POSIX
+file systems and S3-compatible storage through agents remain."""
+
+CONTACT_CATEGORIES = (
+    "ALL",
+    "BILLING",
+    "LEGAL",
+    "PRODUCT_UPDATES",
+    "SECURITY",
+    "SUSPENSION",
+    "TECHNICAL",
+)
+"""The Essential Contacts categories Cloud de Confiance documents; no TECHNICAL_INCIDENTS.
+https://documentation.s3ns.fr/resource-manager/docs/managing-notification-contacts"""
+
+CONTACT_CATEGORY_NUMBERS = {
+    0: "NOTIFICATION_CATEGORY_UNSPECIFIED",
+    2: "ALL",
+    3: "SUSPENSION",
+    5: "SECURITY",
+    6: "TECHNICAL",
+    7: "BILLING",
+    8: "LEGAL",
+    9: "PRODUCT_UPDATES",
+    10: "TECHNICAL_INCIDENTS",
+}
 
 
 class ParityMode(Enum):
@@ -709,6 +790,192 @@ class ParityRules:
                         "Service methods cannot be named in Cloud de Confiance perimeter "
                         "rules; allow the whole service instead.",
                     )
+
+    # --- Cloud Run ----------------------------------------------------------------------
+    # https://documentation.s3ns.fr/run/docs/tpc-differences
+
+    def check_run_resource(self, resource: dict) -> None:
+        """Rules on a service or job as a whole, whichever template it carries."""
+        authorization = as_dict(resource, "binaryAuthorization")
+        if as_bool(authorization, "useDefault") or as_str(authorization, "policy"):
+            self._violation(
+                "run-binary-authorization",
+                "Binary Authorization is not available for Cloud Run in Cloud de Confiance; "
+                "verify images in the build pipeline instead.",
+            )
+
+    def check_run_service(self, service_id: str, service: dict) -> None:
+        if len(service_id) > RUN_SERVICE_NAME_MAX:
+            self._violation(
+                "run-service-name",
+                f"Service name {service_id!r} has {len(service_id)} characters; Cloud de "
+                f"Confiance allows {RUN_SERVICE_NAME_MAX} at most.",
+            )
+        if as_bool(service, "iapEnabled"):
+            self._violation(
+                "run-iap",
+                "Identity-Aware Proxy is not available for Cloud Run in Cloud de Confiance; "
+                "use IAM with roles/run.invoker and keep ingress internal.",
+            )
+
+    def check_run_template(self, template: dict) -> None:
+        """Rules on a revision template (service) or task template (job)."""
+        gpu_limit = any(
+            RUN_GPU_LIMIT in as_dict(as_dict(container, "resources"), "limits")
+            for container in as_dict_list(template, "containers")
+        )
+        if as_str(as_dict(template, "nodeSelector"), "accelerator") or gpu_limit:
+            self._violation(
+                "run-accelerator",
+                "Cloud Run in Cloud de Confiance has no GPUs; run the workload on Compute "
+                "Engine with an A3 machine type.",
+            )
+        if as_enum(template, "executionEnvironment", RUN_EXECUTION_ENVIRONMENTS) == RUN_GEN1:
+            self._violation(
+                "run-execution-environment",
+                "Only the second generation execution environment is available in Cloud de "
+                "Confiance; use EXECUTION_ENVIRONMENT_GEN2.",
+            )
+        if as_str(as_dict(template, "vpcAccess"), "connector"):
+            self._violation(
+                "run-vpc-egress",
+                "Serverless VPC Access connectors do not exist in Cloud de Confiance; use "
+                "Direct VPC egress with vpcAccess.networkInterfaces.",
+            )
+
+    # --- Secret Manager -----------------------------------------------------------------
+
+    def check_secret_replication(self, replication: dict) -> None:
+        if replication.get("userManaged") is not None:
+            self._violation(
+                "secret-replication",
+                "User-managed replication is not available in Cloud de Confiance; use "
+                f"automatic replication, or a regional secret in {self.universe.region!r}. "
+                "https://documentation.s3ns.fr/secret-manager/docs/tpc-differences",
+            )
+
+    # --- Filestore ----------------------------------------------------------------------
+    # https://documentation.s3ns.fr/filestore/docs/tpc-differences
+
+    def check_regional_location(self, location: str) -> None:
+        """For products with no zonal resources: only the region itself is a location."""
+        self.check_location(location)
+        if location.strip().lower() in self.universe.zone_names:
+            self._violation(
+                "single-region",
+                f"Location {location!r} is a zone, and this product is regional only in "
+                f"Cloud de Confiance; use {self.universe.region!r}.",
+            )
+
+    def check_filestore_instance(self, instance: dict) -> None:
+        tier = as_enum(instance, "tier", FILESTORE_TIER_NUMBERS)
+        if tier and tier not in FILESTORE_TIERS:
+            self._violation(
+                "filestore-tier",
+                f"Filestore tier {tier!r} is not available in Cloud de Confiance; use "
+                f"{' or '.join(FILESTORE_TIERS)}.",
+            )
+        for share in as_dict_list(instance, "fileShares"):
+            if share.get("capacityGb") is not None:
+                self.check_filestore_capacity(as_int(share, "capacityGb"))
+        for network in as_dict_list(instance, "networks"):
+            mode = as_enum(network, "connectMode", FILESTORE_CONNECT_MODE_NUMBERS)
+            if mode and mode not in FILESTORE_CONNECT_MODES:
+                self._violation(
+                    "filestore-networking",
+                    f"Connect mode {mode!r} is not available for Filestore in Cloud de "
+                    f"Confiance; use {' or '.join(FILESTORE_CONNECT_MODES)}.",
+                )
+
+    def check_filestore_capacity(self, capacity_gb: int) -> None:
+        low, high = FILESTORE_CAPACITY_GB
+        if not low <= capacity_gb <= high:
+            self._violation(
+                "filestore-capacity",
+                f"Capacity {capacity_gb} GiB is outside the regional tier range of Cloud de "
+                f"Confiance; use {low} to {high} GiB.",
+            )
+
+    # --- Managed Service for Apache Airflow ---------------------------------------------
+    # https://documentation.s3ns.fr/composer/docs/tpc-differences
+
+    def check_composer_config(self, config: dict) -> None:
+        image = as_str(as_dict(config, "softwareConfig"), "imageVersion")
+        if image and not image.startswith(COMPOSER_IMAGE_PREFIX):
+            self._violation(
+                "composer-version",
+                f"Image version {image!r} is not a Managed Airflow Gen 3 image; Cloud de "
+                f"Confiance offers only images starting with {COMPOSER_IMAGE_PREFIX!r}.",
+            )
+        size = as_enum(config, "environmentSize", COMPOSER_SIZE_NUMBERS)
+        if size and size != COMPOSER_ENVIRONMENT_SIZE:
+            self._violation(
+                "composer-size",
+                f"Environment size {size!r} is not available in Cloud de Confiance; use "
+                f"{COMPOSER_ENVIRONMENT_SIZE}.",
+            )
+        mode = as_enum(config, "resilienceMode", COMPOSER_RESILIENCE_NUMBERS)
+        if mode and mode != COMPOSER_RESILIENCE_MODE:
+            self._violation(
+                "composer-resilience",
+                f"Resilience mode {mode!r} is not available in Cloud de Confiance; use "
+                f"{COMPOSER_RESILIENCE_MODE}.",
+            )
+
+    # --- Storage Transfer Service -------------------------------------------------------
+    # https://documentation.s3ns.fr/storage-transfer/docs/tpc-differences
+
+    def check_transfer_job(self, job: dict) -> None:
+        spec = as_dict(job, "transferSpec")
+        for field, label in TRANSFER_REFUSED_SOURCES.items():
+            if spec.get(field) is not None:
+                hint = (
+                    "use awsS3CompatibleDataSource with an agent pool"
+                    if field == "awsS3DataSource"
+                    else "use Cloud Storage, a POSIX file system or S3-compatible storage"
+                )
+                self._violation(
+                    "transfer-source",
+                    f"Transfers from {label} are not available in Cloud de Confiance; {hint}.",
+                )
+        if job.get("eventStream"):
+            self._violation(
+                "transfer-event-driven",
+                "Event-driven transfers are not available in Cloud de Confiance; use a "
+                "schedule.",
+            )
+
+    # --- Essential Contacts and Cloud Quotas --------------------------------------------
+
+    def check_contact_categories(self, contact: dict) -> None:
+        categories = [
+            as_enum({"category": category}, "category", CONTACT_CATEGORY_NUMBERS)
+            for category in as_list(contact, "notificationCategorySubscriptions")
+        ]
+        refused = [category for category in categories if category not in CONTACT_CATEGORIES]
+        if refused:
+            self._violation(
+                "contacts-category",
+                f"Notification categories {', '.join(refused)} are not available in "
+                f"Cloud de Confiance; use {', '.join(CONTACT_CATEGORIES)}.",
+            )
+
+    def check_quota_dimensions(self, dimensions: dict) -> None:
+        """An increase needs an S3NS support ticket, but only the location is checkable."""
+        region = as_str(dimensions, "region").strip().lower()
+        if region and region != self.universe.region:
+            self._violation(
+                "single-region",
+                f"Quota dimension region {region!r} is not the Cloud de Confiance region; "
+                f"use {self.universe.region!r}.",
+            )
+        zone = as_str(dimensions, "zone").strip().lower()
+        if zone and zone not in self.universe.zone_names:
+            self._violation(
+                "single-region",
+                f"Quota dimension zone {zone!r} is not a Cloud de Confiance zone; use one of "
+                f"{', '.join(self.universe.zone_names)}.",
+            )
 
     def _violation(self, rule: str, message: str) -> None:
         if self.mode is ParityMode.OFF:

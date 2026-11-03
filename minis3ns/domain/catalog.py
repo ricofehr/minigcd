@@ -274,6 +274,34 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
         terraform_endpoint="access_approval_custom_endpoint",
         gcloud_override="accessapproval",
     ),
+    # Not on the products page, but one of the twenty services a VPC-SC perimeter can
+    # restrict, which needs an endpoint to name.
+    _svc(
+        "essentialcontacts",
+        "Essential Contacts",
+        category="Access and resource management",
+        availability=E,
+        native_patterns=(
+            "/v1/projects/*/contacts",
+            "/v1/folders/*/contacts",
+            "/v1/organizations/*/contacts",
+        ),
+        terraform_endpoint="essential_contacts_custom_endpoint",
+        gcloud_override="essentialcontacts",
+    ),
+    _svc(
+        "cloudquotas",
+        "Cloud Quotas",
+        category="Access and resource management",
+        availability=E,
+        native_patterns=(
+            "/v1/projects/*/locations/*/quotaPreferences",
+            "/v1/folders/*/locations/*/quotaPreferences",
+            "/v1/organizations/*/locations/*/quotaPreferences",
+        ),
+        terraform_endpoint="cloud_quotas_custom_endpoint",
+        gcloud_override="cloudquotas",
+    ),
     _svc(
         "discovery",
         "API Discovery Service",
@@ -292,6 +320,25 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
         unambiguous_native_prefixes=("/storage/v1", "/upload/storage/v1", "/download/storage/v1"),
         terraform_endpoint="storage_custom_endpoint",
         gcloud_override="storage",
+    ),
+    _svc(
+        "storagetransfer",
+        "Storage Transfer Service",
+        category="Storage",
+        availability=E,
+        unambiguous_native_prefixes=("/v1/transferJobs",),
+        native_patterns=("/v1/projects/*/agentPools",),
+        terraform_endpoint="storage_transfer_custom_endpoint",
+        gcloud_override="storagetransfer",
+    ),
+    _svc(
+        "file",
+        "Filestore",
+        category="Storage",
+        availability=E,
+        native_patterns=("/v1/projects/*/locations/*/instances",),
+        terraform_endpoint="filestore_custom_endpoint",
+        gcloud_override="file",
     ),
     _svc(
         "bigquery",
@@ -334,6 +381,15 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
         native_patterns=("/v1/projects/*/locations/*/catalogs",),
         terraform_endpoint="biglake_custom_endpoint",
         gcloud_override="biglake",
+    ),
+    _svc(
+        "composer",
+        "Managed Service for Apache Airflow",
+        category="Data analytics",
+        availability=E,
+        native_patterns=("/v1/projects/*/locations/*/environments",),
+        terraform_endpoint="composer_custom_endpoint",
+        gcloud_override="composer",
     ),
     # --- Observability ------------------------------------------------------------------
     _svc(
@@ -380,6 +436,19 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
         terraform_endpoint_has_version=False,
         gcloud_override="container",
     ),
+    _svc(
+        "run",
+        "Cloud Run",
+        versions=("v2",),
+        category="Compute",
+        availability=E,
+        native_patterns=(
+            "/v2/projects/*/locations/*/services",
+            "/v2/projects/*/locations/*/jobs",
+        ),
+        terraform_endpoint="cloud_run_v2_custom_endpoint",
+        gcloud_override="run",
+    ),
     # --- Databases ----------------------------------------------------------------------
     _svc(
         "sqladmin",
@@ -415,6 +484,18 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
         terraform_endpoint="kms_custom_endpoint",
         gcloud_override="cloudkms",
     ),
+    _svc(
+        "secretmanager",
+        "Secret Manager",
+        category="Security",
+        availability=E,
+        native_patterns=("/v1/projects/*/secrets", "/v1/projects/*/locations/*/secrets"),
+        terraform_endpoint="secret_manager_custom_endpoint",
+        # S3NS has no regional endpoints: regional secrets go through the global API, and the
+        # provider's default regional host (secretmanager.<region>.rep...) does not exist.
+        terraform_endpoint_aliases=("secret_manager_regional_custom_endpoint",),
+        gcloud_override="secretmanager",
+    ),
     # --- Networking ---------------------------------------------------------------------
     _svc(
         "dns",
@@ -441,18 +522,11 @@ CATALOG: tuple[ServiceDescriptor, ...] = (
     # On the S3NS products list since the 2026-10 refresh. Listing them stops the `catalog`
     # rule from calling them unavailable; until their use cases exist, calls answer 501. No
     # Terraform or gcloud endpoint is generated for them, because nothing would answer it.
+    # S3NS offers no Terraform for Bigtable, and has published no differences page for the
+    # other two, so there is no rule set to emulate yet.
     _svc("bigtableadmin", "Bigtable", versions=("v2",), category="Databases"),
-    _svc("cloudquotas", "Cloud Quotas", category="Access and resource management"),
-    _svc("run", "Cloud Run", versions=("v2",), category="Compute"),
-    _svc("file", "Filestore", category="Storage"),
     _svc("aiplatform", "Gemini Enterprise Agent Platform", category="AI and machine learning"),
-    _svc("composer", "Managed Service for Apache Airflow", category="Data analytics"),
     _svc("dataproc", "Managed Service for Apache Spark", category="Data analytics"),
-    _svc("secretmanager", "Secret Manager", category="Security"),
-    _svc("storagetransfer", "Storage Transfer Service", category="Storage"),
-    # Not on the products page, but one of the twenty services a VPC-SC perimeter can
-    # restrict, which needs an endpoint to name.
-    _svc("essentialcontacts", "Essential Contacts", category="Access and resource management"),
 )
 
 PRODUCTS: tuple[Product, ...] = (

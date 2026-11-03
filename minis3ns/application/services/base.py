@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ...domain.errors import AlreadyExists, NotFound
 from ...domain.iam import IamPolicy
 from ...domain.universe import S3NS, Universe
 from ..parity import ParityRules
@@ -61,3 +62,39 @@ class IamPolicyMixin:
         """
         del resource
         return {"permissions": list(permissions)}
+
+
+class Collection:
+    """One resource type in the state store, keyed by its full resource name.
+
+    Every resource-owning use case needs the same four moves — create unless it exists, get
+    or 404, list under a parent, delete — and each error has to name the resource kind.
+    """
+
+    def __init__(self, store: StateStore, collection: str, kind: str):
+        self.store = store
+        self.collection = collection
+        self.kind = kind
+
+    def create(self, name: str, resource: dict[str, Any]) -> dict[str, Any]:
+        if self.store.get(self.collection, name) is not None:
+            raise AlreadyExists(f"{self.kind} {name!r} already exists.")
+        return self.store.put(self.collection, name, resource)
+
+    def get(self, name: str) -> dict[str, Any]:
+        resource = self.store.get(self.collection, name)
+        if resource is None:
+            raise NotFound(f"{self.kind} {name!r} not found.")
+        return resource
+
+    def put(self, name: str, resource: dict[str, Any]) -> dict[str, Any]:
+        return self.store.put(self.collection, name, resource)
+
+    def delete(self, name: str) -> dict[str, Any]:
+        resource = self.get(name)
+        self.store.delete(self.collection, name)
+        return resource
+
+    def list(self, prefix: str) -> list[dict[str, Any]]:
+        """Resources whose name starts with ``prefix``, e.g. ``projects/p/secrets/``."""
+        return [resource for _, resource in self.store.scan(self.collection, prefix)]

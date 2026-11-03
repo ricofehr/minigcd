@@ -12,7 +12,7 @@ import pytest
 
 from minis3ns.application.parity import ParityMode, ParityRules
 from minis3ns.domain import catalog
-from minis3ns.domain.errors import S3nsUnsupported
+from minis3ns.domain.errors import InvalidArgument, S3nsUnsupported
 
 from .conftest import PROJECT
 
@@ -346,7 +346,7 @@ class TestParityOverHttp:
 
     def test_catalogued_but_unimplemented_product_returns_unimplemented(self, client):
         """``Availability.PLANNED`` answers 501 rather than a confusing 404 or a refusal."""
-        response = client.get(f"/secretmanager/v1/projects/{PROJECT}/secrets")
+        response = client.get(f"/bigtableadmin/v2/projects/{PROJECT}/instances")
         assert response.status_code == 501
         assert response.json()["error"]["status"] == "UNIMPLEMENTED"
         assert "not yet emulated" in response.json()["error"]["message"]
@@ -387,6 +387,28 @@ class TestServiceUsageGate:
         response = client.post(f"/storage/v1/b?project={PROJECT}", json={"name": "second-bucket"})
         assert response.status_code == 400
         assert response.json()["error"]["details"][0]["rule"] == "service-usage"
+
+    @pytest.mark.parametrize(
+        ("api", "method", "path", "body"),
+        [
+            (
+                "secretmanager",
+                "get",
+                "/secretmanager/v1/projects/{p}/secrets/s/versions/1:access",
+                None,
+            ),
+            ("storagetransfer", "post", "/storagetransfer/v1/transferJobs", {"projectId": "{p}"}),
+            ("essentialcontacts", "get", "/essentialcontacts/v1/projects/{p}/contacts/c", None),
+        ],
+    )
+    def test_resource_name_and_project_id_routes_are_gated(self, client, api, method, path, body):
+        """The gate also reads ``projects/<p>`` inside a resource name, and a body projectId."""
+        client.post("/cloudresourcemanager/v3/projects", json={"projectId": PROJECT})
+        kwargs = {"json": {k: v.format(p=PROJECT) for k, v in body.items()}} if body else {}
+        response = getattr(client, method)(path.format(p=PROJECT), **kwargs)
+        assert response.status_code == 400
+        assert response.json()["error"]["details"][0]["rule"] == "service-usage"
+        assert f"{api}.s3nsapis.fr" in response.json()["error"]["message"]
 
     def test_service_usage_itself_is_never_gated(self, client):
         """Otherwise a disabled API could never be switched back on."""
@@ -737,3 +759,153 @@ class TestComputeParityOverHttp:
             },
         )
         assert response.status_code == 200
+
+
+def _rule_of(check, *args) -> str:
+    with pytest.raises(S3nsUnsupported) as raised:
+        check(*args)
+    return raised.value.rule
+
+
+class TestServicePlatformRules:
+    """The rules the infra-modules repository raises for the 2026-10 catalog additions."""
+
+    @pytest.mark.parametrize(
+        "template",
+        [
+            {"nodeSelector": {"accelerator": "nvidia-l4"}},
+            {"containers": [{"resources": {"limits": {"nvidia.com/gpu": "1"}}}]},
+        ],
+    )
+    def test_run_gpus_are_refused(self, template):
+        assert _rule_of(STRICT.check_run_template, template) == "run-accelerator"
+
+    def test_run_gen1_is_refused_and_gen2_passes(self):
+        gen1 = {"executionEnvironment": "EXECUTION_ENVIRONMENT_GEN1"}
+        assert _rule_of(STRICT.check_run_template, gen1) == "run-execution-environment"
+        STRICT.check_run_template({"executionEnvironment": "EXECUTION_ENVIRONMENT_GEN2"})
+
+    def test_run_connector_is_refused_and_direct_vpc_passes(self):
+        connector = {"vpcAccess": {"connector": "projects/p/locations/l/connectors/c"}}
+        assert _rule_of(STRICT.check_run_template, connector) == "run-vpc-egress"
+        STRICT.check_run_template({"vpcAccess": {"networkInterfaces": [{"network": "vpc"}]}})
+
+    def test_run_iap_and_long_names_are_refused(self):
+        assert _rule_of(STRICT.check_run_service, "web", {"iapEnabled": True}) == "run-iap"
+        assert _rule_of(STRICT.check_run_service, "a" * 51, {}) == "run-service-name"
+        STRICT.check_run_service("a" * 50, {})
+
+    @pytest.mark.parametrize(
+        "authorization", [{"useDefault": True}, {"policy": "projects/p/platforms/x/policies/y"}]
+    )
+    def test_run_binary_authorization_is_refused(self, authorization):
+        resource = {"binaryAuthorization": authorization}
+        assert _rule_of(STRICT.check_run_resource, resource) == "run-binary-authorization"
+
+    def test_user_managed_secret_replication_is_refused(self):
+        replication = {"userManaged": {"replicas": [{"location": "u-france-east1"}]}}
+        assert _rule_of(STRICT.check_secret_replication, replication) == "secret-replication"
+        STRICT.check_secret_replication({"automatic": {}})
+
+    @pytest.mark.parametrize(
+        ("instance", "rule"),
+        [
+            ({"tier": "BASIC_HDD"}, "filestore-tier"),
+            ({"fileShares": [{"capacityGb": "10240"}]}, "filestore-capacity"),
+            ({"fileShares": [{"capacityGb": "512"}]}, "filestore-capacity"),
+            ({"networks": [{"connectMode": "PRIVATE_SERVICE_ACCESS"}]}, "filestore-networking"),
+        ],
+    )
+    def test_filestore_rules(self, instance, rule):
+        assert _rule_of(STRICT.check_filestore_instance, instance) == rule
+
+    def test_a_regional_filestore_instance_passes(self):
+        STRICT.check_filestore_instance(
+            {
+                "tier": "REGIONAL",
+                "fileShares": [{"capacityGb": "1024"}, {"capacityGb": 9984}],
+                "networks": [{"network": "vpc"}, {"connectMode": "DIRECT_PEERING"}],
+            }
+        )
+
+    def test_regional_only_products_refuse_zones(self):
+        assert _rule_of(STRICT.check_regional_location, "u-france-east1-a") == "single-region"
+        STRICT.check_regional_location("u-france-east1")
+
+    @pytest.mark.parametrize(
+        ("config", "rule"),
+        [
+            (
+                {"softwareConfig": {"imageVersion": "composer-2.9.7-airflow-2.9.3"}},
+                "composer-version",
+            ),
+            ({"environmentSize": "ENVIRONMENT_SIZE_SMALL"}, "composer-size"),
+            ({"resilienceMode": "STANDARD_RESILIENCE"}, "composer-resilience"),
+        ],
+    )
+    def test_composer_rules(self, config, rule):
+        assert _rule_of(STRICT.check_composer_config, config) == rule
+
+    def test_a_composer_3_environment_passes(self):
+        STRICT.check_composer_config(
+            {
+                "softwareConfig": {"imageVersion": "composer-3-airflow-2.11.1-build.22"},
+                "environmentSize": "ENVIRONMENT_SIZE_LARGE",
+                "resilienceMode": "HIGH_RESILIENCE",
+            }
+        )
+
+    @pytest.mark.parametrize(
+        "source", ["azureBlobStorageDataSource", "httpDataSource", "awsS3DataSource"]
+    )
+    def test_refused_transfer_sources(self, source):
+        job = {"transferSpec": {source: {}}}
+        assert _rule_of(STRICT.check_transfer_job, job) == "transfer-source"
+
+    def test_event_driven_transfers_are_refused(self):
+        job = {"eventStream": {"name": "projects/p/subscriptions/s"}}
+        assert _rule_of(STRICT.check_transfer_job, job) == "transfer-event-driven"
+
+    def test_agent_sources_pass(self):
+        STRICT.check_transfer_job({"transferSpec": {"posixDataSource": {"rootDirectory": "/srv"}}})
+        STRICT.check_transfer_job({"transferSpec": {"awsS3CompatibleDataSource": {}}})
+
+    def test_technical_incidents_is_refused(self):
+        contact = {"notificationCategorySubscriptions": ["SECURITY", "TECHNICAL_INCIDENTS"]}
+        assert _rule_of(STRICT.check_contact_categories, contact) == "contacts-category"
+        STRICT.check_contact_categories({"notificationCategorySubscriptions": ["ALL"]})
+
+    def test_enum_numbers_are_read_like_names(self):
+        """The generated REST clients send ``enum-encoding=int``."""
+        gen1 = {"executionEnvironment": 1}
+        assert _rule_of(STRICT.check_run_template, gen1) == "run-execution-environment"
+        incidents = {"notificationCategorySubscriptions": [10]}
+        assert _rule_of(STRICT.check_contact_categories, incidents) == "contacts-category"
+        STRICT.check_contact_categories({"notificationCategorySubscriptions": [6, 9]})
+        STRICT.check_filestore_instance({"tier": 8, "networks": [{"connectMode": 1}]})
+        STRICT.check_composer_config({"environmentSize": 3, "resilienceMode": 1})
+        assert _rule_of(STRICT.check_filestore_instance, {"tier": 3}) == "filestore-tier"
+
+    @pytest.mark.parametrize(
+        ("check", "payload"),
+        [
+            ("check_run_template", {"containers": [{"resources": "big"}]}),
+            ("check_run_template", {"nodeSelector": "gpu"}),
+            ("check_run_resource", {"binaryAuthorization": "on"}),
+            ("check_filestore_instance", {"fileShares": [{"capacityGb": "big"}]}),
+            ("check_filestore_instance", {"fileShares": ["x"]}),
+            ("check_composer_config", {"softwareConfig": {"imageVersion": 3}}),
+            ("check_transfer_job", {"transferSpec": "x"}),
+            ("check_contact_categories", {"notificationCategorySubscriptions": [{}]}),
+        ],
+    )
+    def test_wrongly_typed_fields_are_invalid_arguments(self, check, payload):
+        with pytest.raises(InvalidArgument):
+            getattr(STRICT, check)(payload)
+
+    @pytest.mark.parametrize("dimensions", [{"region": "europe-west9"}, {"zone": "europe-west9-a"}])
+    def test_quota_dimensions_outside_the_region(self, dimensions):
+        assert _rule_of(STRICT.check_quota_dimensions, dimensions) == "single-region"
+
+    def test_quota_dimensions_in_the_region_pass(self):
+        STRICT.check_quota_dimensions({"region": "u-france-east1", "zone": "u-france-east1-b"})

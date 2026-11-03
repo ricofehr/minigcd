@@ -146,6 +146,8 @@ see [known Terraform limitations](../README.md#known-terraform-limitations).
 | [Organization Policy Service](access-and-resource-management/orgpolicy.md) | `orgpolicy.s3nsapis.fr` |
 | [Access Transparency](access-and-resource-management/accessapproval.md) | `accessapproval.s3nsapis.fr` |
 | [API Discovery Service](access-and-resource-management/discovery.md) | `discovery.s3nsapis.fr` |
+| [Essential Contacts](access-and-resource-management/essentialcontacts.md) | `essentialcontacts.s3nsapis.fr` |
+| [Cloud Quotas](access-and-resource-management/cloudquotas.md) | `cloudquotas.s3nsapis.fr` |
 
 ### Compute
 
@@ -153,12 +155,15 @@ see [known Terraform limitations](../README.md#known-terraform-limitations).
 |---|---|
 | [Compute Engine](compute/compute.md) | `compute.s3nsapis.fr` |
 | [Google Kubernetes Engine](compute/container.md) | `container.s3nsapis.fr` |
+| [Cloud Run](compute/run.md) | `run.s3nsapis.fr` |
 
 ### Storage
 
 | Service | Endpoint |
 |---|---|
 | [Cloud Storage](storage/storage.md) | `storage.s3nsapis.fr` |
+| [Storage Transfer Service](storage/storagetransfer.md) | `storagetransfer.s3nsapis.fr` |
+| [Filestore](storage/file.md) | `file.s3nsapis.fr` |
 
 ### Data analytics
 
@@ -168,6 +173,7 @@ see [known Terraform limitations](../README.md#known-terraform-limitations).
 | [Pub/Sub](data-analytics/pubsub.md) | `pubsub.s3nsapis.fr` |
 | [BigQuery Reservation](data-analytics/bigqueryreservation.md) | `bigqueryreservation.s3nsapis.fr` |
 | [Lakehouse for Apache Iceberg](data-analytics/biglake.md) | `biglake.s3nsapis.fr` |
+| [Managed Service for Apache Airflow](data-analytics/composer.md) | `composer.s3nsapis.fr` |
 
 ### Databases
 
@@ -200,6 +206,7 @@ see [known Terraform limitations](../README.md#known-terraform-limitations).
 | Service | Endpoint |
 |---|---|
 | [Cloud Key Management Service](security/cloudkms.md) | `cloudkms.s3nsapis.fr` |
+| [Secret Manager](security/secretmanager.md) | `secretmanager.s3nsapis.fr` |
 
 ## Where products live
 
@@ -219,21 +226,14 @@ these, follow the link:
 The Cloud Code IDE plugins are in the S3NS catalog but have no API surface, so there is nothing
 to emulate.
 
-Ten more products are in the catalog but not emulated yet. Enabling them succeeds, and calls to
+Three more products are in the catalog but not emulated yet. Enabling them succeeds, and calls to
 them answer 501 `UNIMPLEMENTED`; they have no page here until they are emulated:
 
 | Product | Endpoint |
 |---|---|
 | Bigtable | `bigtableadmin` |
-| Cloud Quotas | `cloudquotas` |
-| Cloud Run | `run` |
-| Filestore | `file` |
 | Gemini Enterprise Agent Platform | `aiplatform` |
-| Managed Service for Apache Airflow | `composer` |
 | Managed Service for Apache Spark | `dataproc` |
-| Secret Manager | `secretmanager` |
-| Storage Transfer Service | `storagetransfer` |
-| Essential Contacts | `essentialcontacts` |
 
 ## What minis3ns is not
 

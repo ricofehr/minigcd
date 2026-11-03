@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from ...domain.errors import AlreadyExists, InvalidArgument, NotFound
+from ...domain.operation import done_operation
 from ..payload import as_dict, as_dict_list, as_enum, as_list, as_str
 from .base import ServiceDeps
 
@@ -231,4 +232,4 @@ class AccessContextManagerService:
 
 
 def _operation(name: str, response: dict[str, Any]) -> dict[str, Any]:
-    return {"name": f"operations/{name}", "done": True, "response": response}
+    return done_operation(f"operations/{name}", response)
