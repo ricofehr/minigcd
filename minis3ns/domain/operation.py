@@ -94,3 +94,24 @@ def container_operation(
         "startTime": started_at,
         "endTime": started_at,
     }
+
+
+def done_operation(
+    name: str,
+    response: dict[str, Any],
+    type_url: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """A finished ``google.longrunning.Operation``, as most Google APIs return from a mutation.
+
+    ``type_url`` becomes ``response['@type']``: a client library decodes the response by it.
+    The operation is never stored, because a caller that sees ``done`` does not poll it.
+    """
+    operation: dict[str, Any] = {
+        "name": name,
+        "done": True,
+        "response": {"@type": type_url, **response} if type_url else response,
+    }
+    if metadata is not None:
+        operation["metadata"] = metadata
+    return operation

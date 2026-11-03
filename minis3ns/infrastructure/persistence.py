@@ -12,6 +12,7 @@ from __future__ import annotations
 import atexit
 import copy
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -85,7 +86,12 @@ class InMemoryStore:
         payload = {"version": SNAPSHOT_VERSION, "collections": self._collections}
         self._snapshot_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self._snapshot_path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(payload), encoding="utf-8")
+        # Owner-only from the first byte: the snapshot holds Secret Manager payloads and KMS
+        # key material. fchmod also tightens a leftover temporary from an older version.
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload))
         temporary.replace(self._snapshot_path)
         self._last_saved_at = time.monotonic()
         self._dirty = False

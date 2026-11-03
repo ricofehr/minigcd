@@ -38,7 +38,21 @@ class TestGenerators:
             root = f"http://localhost:4599{service.synthetic_root}/"
             assert root not in block
             assert not any(endpoint.startswith(root) for endpoint in endpoints)
-        assert "secret_manager_custom_endpoint" not in block
+        assert "bigtable_custom_endpoint" not in block
+
+    def test_the_2026_10_products_get_their_endpoints(self):
+        block = generators.terraform_provider("localhost", 4599, "s3ns:demo-project")
+        for argument in (
+            "cloud_run_v2_custom_endpoint",
+            "secret_manager_custom_endpoint",
+            "secret_manager_regional_custom_endpoint",
+            "filestore_custom_endpoint",
+            "composer_custom_endpoint",
+            "storage_transfer_custom_endpoint",
+            "essential_contacts_custom_endpoint",
+            "cloud_quotas_custom_endpoint",
+        ):
+            assert argument in block, argument
 
     def test_terraform_endpoints_include_the_version(self):
         block = generators.terraform_provider("localhost", 4599, "s3ns:demo-project")
@@ -79,8 +93,9 @@ class TestCli:
         assert "ok  Cloud Storage" in output
         assert "ok  Compute Engine" in output
         assert "ok  Cloud SQL" in output
-        assert "--  Secret Manager" in output
-        assert "--  Cloud Run" in output
+        assert "ok  Secret Manager" in output
+        assert "ok  Cloud Run" in output
+        assert "--  Bigtable" in output
         assert "APIs emulated" in output
 
     def test_catalog_names_products_that_share_another_products_endpoint(self, capsys):

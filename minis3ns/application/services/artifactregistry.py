@@ -18,6 +18,7 @@ from typing import Any
 
 from ...domain.errors import AlreadyExists, InvalidArgument, NotFound
 from ...domain.names import validate_gce_name
+from ...domain.operation import done_operation
 from ...domain.universe import strip_project_prefix
 from ..payload import as_dict, as_enum, as_str
 from .base import IamPolicyMixin, ServiceDeps
@@ -289,7 +290,7 @@ class ArtifactRegistryService(IamPolicyMixin):
 
 def _done(name: str, response: dict[str, Any]) -> dict[str, Any]:
     """Artifact Registry mutations return an Operation; the emulator's are already finished."""
-    return {"name": f"{name}/operations/done", "done": True, "response": response}
+    return done_operation(f"{name}/operations/done", response)
 
 
 def _require_mode_config(mode: str, payload: dict[str, Any]) -> None:

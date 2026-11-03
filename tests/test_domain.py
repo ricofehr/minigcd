@@ -7,6 +7,7 @@ import pytest
 from minis3ns.domain import catalog, machines, names
 from minis3ns.domain.errors import InvalidArgument
 from minis3ns.domain.iam import IamPolicy
+from minis3ns.domain.operation import done_operation
 from minis3ns.domain.universe import S3NS, has_project_prefix, strip_project_prefix
 
 
@@ -92,20 +93,9 @@ class TestCatalog:
         assert catalog.by_service_name("storage.s3nsapis.fr") is storage
         assert catalog.by_service_name("spanner.s3nsapis.fr") is None
 
-    def test_only_the_products_added_in_the_2026_10_refresh_are_planned(self):
+    def test_only_the_products_without_a_differences_page_or_terraform_are_planned(self):
         planned = {service.key for service in catalog.CATALOG if not service.is_emulated}
-        assert planned == {
-            "aiplatform",
-            "bigtableadmin",
-            "cloudquotas",
-            "composer",
-            "dataproc",
-            "essentialcontacts",
-            "file",
-            "run",
-            "secretmanager",
-            "storagetransfer",
-        }
+        assert planned == {"aiplatform", "bigtableadmin", "dataproc"}
 
     def test_every_catalogued_product_resolves_to_an_api_or_says_it_has_none(self):
         """``minis3ns catalog`` has to name every S3NS product, not every endpoint."""
@@ -144,6 +134,17 @@ class TestNativePathRouting:
             ("/dns/v1/projects/p/managedZones", "dns"),
             ("/sql/v1beta4/projects/p/instances", "sqladmin"),
             ("/discovery/v1/apis", "discovery"),
+            ("/v1/projects/p/secrets/s/versions/1", "secretmanager"),
+            ("/v1/projects/p/locations/l/secrets/s", "secretmanager"),
+            ("/v1/projects/p/contacts/c", "essentialcontacts"),
+            ("/v1/transferJobs/j", "storagetransfer"),
+            ("/v1/projects/p/locations/l/instances/i", "file"),
+            ("/v1/projects/p/locations/l/environments/e", "composer"),
+            ("/v2/projects/p/locations/l/services/s", "run"),
+            ("/v2/projects/p/locations/l/jobs/j/executions/e", "run"),
+            ("/v1/projects/p/agentPools/a", "storagetransfer"),
+            ("/v1/organizations/1/contacts", "essentialcontacts"),
+            ("/v1/projects/p/locations/global/quotaPreferences/q", "cloudquotas"),
         ],
     )
     def test_native_paths_resolve_to_the_right_service(self, path, expected_key):
@@ -172,7 +173,7 @@ class TestNativePathRouting:
             "/v1/projects/p/subscriptions/s",
             "/v1/projects/p/serviceAccounts/a",
             "/v1/projects/p/services",
-            "/v1/projects/p/locations/l/secrets/s",
+            "/v1/projects/p/locations/l/connectors/c",
         ],
     )
     def test_the_new_patterns_do_not_swallow_their_neighbours(self, path):
@@ -415,3 +416,19 @@ class TestComputeRouting:
     def test_compute_native_path_resolves(self):
         resolved = catalog.resolve_path("/compute/v1/projects/p/zones/u-france-east1-a/instances")
         assert resolved is not None and resolved[0].key == "compute"
+
+
+class TestDoneOperation:
+    def test_a_type_url_tags_the_response(self):
+        operation = done_operation("operations/x", {"name": "r"}, "type.googleapis.com/T")
+        assert operation == {
+            "name": "operations/x",
+            "done": True,
+            "response": {"@type": "type.googleapis.com/T", "name": "r"},
+        }
+
+    def test_metadata_is_included_only_when_given(self):
+        assert "metadata" not in done_operation("o", {})
+        assert done_operation("o", {}, metadata={"verb": "create"})["metadata"] == {
+            "verb": "create"
+        }

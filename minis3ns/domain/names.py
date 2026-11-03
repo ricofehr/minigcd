@@ -22,6 +22,7 @@ _BUCKET = re.compile(r"^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$")
 _BIGQUERY_ID = re.compile(r"^\w{1,1024}$")
 _GCE_NAME = re.compile(r"^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$")
 _FEDERATION_ID = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
+_TOKEN_ID = re.compile(r"^[A-Za-z0-9_-]{1,255}$")
 
 
 def validate_project_id(project_id: str) -> str:
@@ -60,6 +61,20 @@ def validate_gce_name(kind: str, value: str) -> str:
         raise InvalidArgument(
             f"Invalid {kind} name {value!r}: must be 1-63 characters, start with a lowercase "
             "letter, and contain only lowercase letters, digits and hyphens."
+        )
+    return value
+
+
+def validate_token_id(kind: str, value: str) -> str:
+    """Ids such as a secret's: letters, digits, ``-`` and ``_``, up to 255 characters.
+
+    Never a ``/``: the id becomes the last segment of a resource name, and one that carried a
+    slash would nest under — and be listed as part of — another resource.
+    """
+    if not isinstance(value, str) or not _TOKEN_ID.match(value):
+        raise InvalidArgument(
+            f"Invalid {kind} id {value!r}: must be 1-255 letters, digits, hyphens or "
+            "underscores."
         )
     return value
 

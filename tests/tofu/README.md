@@ -6,7 +6,10 @@ The end-to-end check that matters most: a real IaC tool provisioning against the
 boot disk, a GKE Autopilot cluster, a bucket, a Pub/Sub topic and a BigQuery dataset, plus a
 KMS key ring and key, a private DNS zone, an Artifact Registry repository, a Cloud SQL
 instance and database, a regional health check, backend service and Cloud Armor policy, and a
-Cloud Router with Cloud NAT.
+Cloud Router with Cloud NAT. The products of the 2026-10 catalog refresh follow: a Cloud
+Run service with Direct VPC egress and its IAM member, a Cloud Run job, a global secret with a
+version and a regional secret, a Filestore instance, a Composer 3 environment, a Storage
+Transfer agent pool and job, an Essential Contact and a Cloud Quotas preference.
 
 ```bash
 minis3ns serve &

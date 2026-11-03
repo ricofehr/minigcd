@@ -128,6 +128,14 @@ class TestPersistence:
         assert store.delete("things", "k") is True
         assert store.delete("things", "k") is False
 
+    def test_the_snapshot_is_owner_only(self, tmp_path: Path):
+        """It holds Secret Manager payloads and KMS key material."""
+        snapshot = tmp_path / "state.json"
+        store = InMemoryStore(snapshot_path=snapshot)
+        store.put("secretmanager_payloads", "k", {"data": "c2VjcmV0"})
+        store.flush()
+        assert snapshot.stat().st_mode & 0o777 == 0o600
+
     def test_snapshot_survives_a_restart(self, tmp_path: Path):
         snapshot = tmp_path / "state.json"
         store = InMemoryStore(snapshot_path=snapshot)
@@ -188,7 +196,8 @@ class TestControlPlane:
         assert body["universe"]["projectPrefix"] == "s3ns:"
         assert body["parity"] == "strict"
         assert {"storage", "compute", "container", "cloudkms"} <= set(body["services"]["emulated"])
-        assert {"secretmanager", "run"} <= set(body["services"]["planned"])
+        assert {"secretmanager", "run"} <= set(body["services"]["emulated"])
+        assert {"bigtableadmin", "dataproc"} <= set(body["services"]["planned"])
 
     def test_reset_wipes_state(self, client, bucket):
         assert client.get(f"/storage/v1/b/{bucket}").status_code == 200
