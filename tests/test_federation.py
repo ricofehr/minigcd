@@ -18,7 +18,7 @@ MAPPING = {
     "google.subject": "assertion.sub",
     "google.posix_username": "assertion.sub.split('@')[0]",
 }
-OIDC = {"issuerUri": "https://idp.example.fr", "clientId": "minis3ns"}
+OIDC = {"issuerUri": "https://idp.example.fr", "clientId": "minigcd"}
 
 
 @pytest.fixture
@@ -181,7 +181,7 @@ class TestProviderSecrets:
         """INPUT_ONLY upstream: the response carries a thumbprint, never the secret.
 
         Echoing it would put the secret in every list response and, under
-        ``MINIS3NS_PERSIST``, in the snapshot on disk — and the Terraform provider reads the
+        ``MINIGCD_PERSIST``, in the snapshot on disk — and the Terraform provider reads the
         thumbprint unconditionally, so its absence panics the apply.
         """
         created = client.post(

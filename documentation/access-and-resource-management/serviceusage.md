@@ -13,14 +13,14 @@ infrastructure-as-code.
 
 - **The catalog is roughly 45 products, not ~200.** Enabling a service that Cloud de Confiance
   does not offer fails outright rather than succeeding quietly. Enforced by the `catalog`
-  parity rule. Products S3NS offers but minis3ns does not emulate yet, such as Secret Manager
+  parity rule. Products S3NS offers but minigcd does not emulate yet, such as Secret Manager
   or Cloud Run, can still be enabled; their own calls answer 501.
 - Service names carry the S3NS domain: `storage.s3nsapis.fr`, not `storage.googleapis.com`. A
   Terraform configuration copied from Google Cloud will name the wrong service and be refused.
 
 Source: <https://documentation.s3ns.fr/service-usage/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Enable, disable, get, list and `batchEnable`, plus the `state:DISABLED` list filter.
 

@@ -27,9 +27,9 @@ class TestBuckets:
     def test_links_use_the_production_urls_in_transparent_mode(self):
         from starlette.testclient import TestClient
 
-        from minis3ns.config import Settings
-        from minis3ns.context import build_context
-        from minis3ns.infrastructure.http.gateway import create_app
+        from minigcd.config import Settings
+        from minigcd.context import build_context
+        from minigcd.infrastructure.http.gateway import create_app
 
         client = TestClient(create_app(build_context(Settings(transparent=True))))
         body = client.post(

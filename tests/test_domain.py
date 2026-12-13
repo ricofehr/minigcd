@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from minis3ns.domain import catalog, machines, names
-from minis3ns.domain.errors import InvalidArgument
-from minis3ns.domain.iam import IamPolicy
-from minis3ns.domain.operation import done_operation
-from minis3ns.domain.universe import S3NS, has_project_prefix, strip_project_prefix
+from minigcd.domain import catalog, machines, names
+from minigcd.domain.errors import InvalidArgument
+from minigcd.domain.iam import IamPolicy
+from minigcd.domain.operation import done_operation
+from minigcd.domain.universe import S3NS, has_project_prefix, strip_project_prefix
 
 
 class TestUniverse:
@@ -98,7 +98,7 @@ class TestCatalog:
         assert planned == {"aiplatform", "bigtableadmin", "dataproc"}
 
     def test_every_catalogued_product_resolves_to_an_api_or_says_it_has_none(self):
-        """``minis3ns catalog`` has to name every S3NS product, not every endpoint."""
+        """``minigcd catalog`` has to name every S3NS product, not every endpoint."""
         for product in catalog.PRODUCTS:
             if product.served_by is not None:
                 assert catalog.get(product.served_by) is not None, product.title

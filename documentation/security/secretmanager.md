@@ -22,7 +22,7 @@ version, and an application reads one with `versions/<n>:access` or `versions/la
 
 Source: <https://documentation.s3ns.fr/secret-manager/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: global and regional secrets (create, get, list, patch with `updateMask`,
 delete, IAM), and versions (add, get, list, `:access`, `:enable`, `:disable`, `:destroy`).
@@ -37,9 +37,9 @@ you delete it. Rotation never fires and topics receive no messages.
 
 ## Terraform
 
-`minis3ns tf-provider` points both Secret Manager arguments at the emulator.
+`minigcd tf-provider` points both Secret Manager arguments at the emulator.
 
-### Validate against minis3ns
+### Validate against minigcd
 
 ```hcl
 resource "google_secret_manager_secret" "api_key" {

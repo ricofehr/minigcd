@@ -23,7 +23,7 @@ and exported through this same API.
 
 Source: <https://documentation.s3ns.fr/logging/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: `entries.write` and `entries.list`, log name listing and deletion, and sink
 create, read, list and delete — there is no sink update, so changing a `filter` in Terraform

@@ -19,7 +19,7 @@ value back on the preference.
 
 Source: <https://documentation.s3ns.fr/docs/quotas/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: quota preferences under `projects/<p>/locations/global`, and the folder and
 organization equivalents (create, get, list, patch with `updateMask`). The real API has no
@@ -31,7 +31,7 @@ and `reconciling` is `false`. A test that passes here may still wait on a ticket
 
 ## Terraform
 
-### Validate against minis3ns
+### Validate against minigcd
 
 ```hcl
 resource "google_cloud_quotas_quota_preference" "cpus" {

@@ -25,7 +25,7 @@ each time it is executed.
 
 Source: <https://documentation.s3ns.fr/run/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: services and jobs (create, get, list, update, delete, IAM), `jobs:run`, and
 executions (get, list). Mutations return an operation that is already `done`. A service is
@@ -38,7 +38,7 @@ have all succeeded at once, and revisions are names, not resources you can list.
 
 ## Terraform
 
-### Validate against minis3ns
+### Validate against minigcd
 
 ```hcl
 resource "google_cloud_run_v2_service" "web" {

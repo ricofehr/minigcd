@@ -8,10 +8,10 @@ locals {
   name_prefix = "${var.name_prefix}-${var.environment}"
 
   labels = {
-    environment  = var.environment
-    form-factor  = "small"
-    managed-by   = "terraform"
-    minis3ns-app = "three-tier"
+    environment = var.environment
+    form-factor = "small"
+    managed-by  = "terraform"
+    minigcd-app = "three-tier"
   }
 
   # Every API this configuration calls. Cloud de Confiance refuses calls to an API that

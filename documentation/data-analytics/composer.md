@@ -23,7 +23,7 @@ holds the DAGs.
 
 Source: <https://documentation.s3ns.fr/composer/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: environments (create, get, list, patch with a nested `updateMask`, delete) and
 polling of their operations. Mutations return an operation that is already `done`, with
@@ -36,7 +36,7 @@ high-resilience workload minimums are not checked.
 
 ## Terraform
 
-### Validate against minis3ns
+### Validate against minigcd
 
 ```hcl
 resource "google_composer_environment" "airflow" {

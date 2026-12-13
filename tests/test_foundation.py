@@ -20,7 +20,7 @@ class TestResourceManager:
 
     def test_project_number_is_stable(self, client):
         first = client.post(PROJECTS, json={"projectId": PROJECT}).json()["response"]
-        client.post("/_minis3ns/reset")
+        client.post("/_minigcd/reset")
         second = client.post(PROJECTS, json={"projectId": PROJECT}).json()["response"]
         assert first["projectNumber"] == second["projectNumber"]
 
@@ -247,7 +247,7 @@ class TestIam:
             f"/iamcredentials/v1/projects/-/serviceAccounts/{email}:generateAccessToken",
             json={"scope": ["https://www.googleapis.com/auth/cloud-platform"]},
         ).json()
-        assert body["accessToken"].startswith("minis3ns.")
+        assert body["accessToken"].startswith("minigcd.")
 
     def test_generate_access_token_for_an_unknown_account(self, client):
         response = client.post(
@@ -269,7 +269,7 @@ class TestSts:
             },
         ).json()
         assert body["token_type"] == "Bearer"
-        assert body["access_token"].startswith("minis3ns.sts.")
+        assert body["access_token"].startswith("minigcd.sts.")
         assert body["expires_in"] == 3600
 
     def test_unsupported_grant_type(self, client):
@@ -355,7 +355,7 @@ class TestApiKeys:
 
         body = client.get(f"{parent}/web").json()
         assert body["displayName"] == "Web key"
-        assert client.get(f"{parent}/web/keyString").json()["keyString"].startswith("MINIS3NS-")
+        assert client.get(f"{parent}/web/keyString").json()["keyString"].startswith("MINIGCD-")
 
     def test_list_update_delete(self, client):
         parent = f"/apikeys/v2/projects/{PROJECT}/locations/global/keys"

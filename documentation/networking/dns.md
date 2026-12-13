@@ -22,7 +22,7 @@ names.
 
 Source: <https://documentation.s3ns.fr/dns/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: managed zones, record sets, the transactional `changes` API, server policies, and
 response policies with their rules.
@@ -40,7 +40,7 @@ locally, that is `/etc/hosts` or a container's DNS.
 
 > ### `google_dns_record_set` cannot reach the emulator
 >
-> This is a limitation of the Terraform provider, not of minis3ns. The provider builds its DNS
+> This is a limitation of the Terraform provider, not of minigcd. The provider builds its DNS
 > client with
 > `strings.ReplaceAll(RemoveBasePathVersion(base), "/dns/", "")`
 > ([`google/services/dns/client.go`](https://github.com/hashicorp/terraform-provider-google/blob/main/google/services/dns/client.go)),
@@ -72,7 +72,7 @@ resource "google_dns_managed_zone" "internal" {
 `visibility = "public"` fails with `dns-visibility`. This block depends on the
 `google_compute_network` in [Compute Engine](../compute/compute.md).
 
-### Validate against minis3ns (record sets)
+### Validate against minigcd (record sets)
 
 Use the changes API directly — the same call the provider would make:
 

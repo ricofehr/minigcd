@@ -35,7 +35,7 @@ in repositories with IAM, so a GKE cluster or a VM can pull what your pipeline p
 
 Source: <https://documentation.s3ns.fr/artifact-registry/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: repository CRUD with IAM, and packages, versions, tags and `dockerImages`
 underneath. `files` is routed but always empty — files appear on a real registry as a side
@@ -50,7 +50,7 @@ nothing to pull. Packages and versions exist as records you can create through t
 own routes so that listing, tagging and deletion are testable; on real Artifact Registry they
 appear as a side effect of a push.
 
-If you need a working registry locally, run `registry:2` in Docker alongside; minis3ns tells
+If you need a working registry locally, run `registry:2` in Docker alongside; minigcd tells
 you that your repository configuration, IAM bindings and image URIs are correct for S3NS.
 
 The format and mode restrictions are enforced whether the client sends the enum by name

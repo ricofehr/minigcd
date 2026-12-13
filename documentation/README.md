@@ -1,6 +1,6 @@
-# minis3ns documentation
+# minigcd documentation
 
-**minis3ns** is a local emulator for the Google Cloud services available on
+**minigcd** is a local emulator for the Google Cloud services available on
 [S3NS Cloud de Confiance](https://www.s3ns.io/) — the Thales × Google sovereign cloud qualified
 SecNumCloud 3.2. One Python process, one port, and the subset of Google Cloud APIs that S3NS
 actually exposes.
@@ -16,7 +16,7 @@ universe**, and the differences are the part that breaks deployments:
 | Identity | Cloud Identity | Workforce / Workload Identity Federation only |
 | Catalog | ~200 products | ~45 products |
 
-So minis3ns ships **guardrails that reject what S3NS rejects**. A multi-region bucket, an
+So minigcd ships **guardrails that reject what S3NS rejects**. A multi-region bucket, an
 `e2-medium`, a `pd-balanced` disk, a GKE Standard cluster, an HSM key — each fails locally,
 at development time, with an error naming the restriction and the alternative:
 
@@ -33,16 +33,16 @@ $ curl -X POST 'localhost:4599/storage/v1/b?project=s3ns:demo-project' -d '{"nam
 }
 ```
 
-Set `MINIS3NS_PARITY=warn` (or `off`) if you want a permissive GCP emulator instead.
+Set `MINIGCD_PARITY=warn` (or `off`) if you want a permissive GCP emulator instead.
 
 ## Install
 
-minis3ns is not published on PyPI. Build it from the repository into a local virtual
+minigcd is not published on PyPI. Build it from the repository into a local virtual
 environment — `pip install` runs the hatchling build declared in `pyproject.toml` and
-installs the `minis3ns` and `s3nslocal` entry points into the venv:
+installs the `minigcd` and `s3nslocal` entry points into the venv:
 
 ```bash
-git clone https://github.com/ricofehr/minis3ns.git && cd minis3ns
+git clone https://github.com/ricofehr/minigcd.git && cd minigcd
 python3 -m venv .venv && source .venv/bin/activate
 pip install .
 ```
@@ -55,7 +55,7 @@ Or run it in Docker:
 
 ```bash
 docker compose up -d
-curl localhost:4599/_minis3ns/health
+curl localhost:4599/_minigcd/health
 ```
 
 > The container binds `0.0.0.0` and `docker-compose.yml` publishes 4599 and 4600 without a
@@ -67,9 +67,9 @@ curl localhost:4599/_minis3ns/health
 ## Run
 
 ```bash
-minis3ns serve      # http://127.0.0.1:4599, Pub/Sub gRPC on :4600
-minis3ns doctor     # check the local setup
-minis3ns catalog    # every S3NS product, and how it is served
+minigcd serve      # http://127.0.0.1:4599, Pub/Sub gRPC on :4600
+minigcd doctor     # check the local setup
+minigcd catalog    # every S3NS product, and how it is served
 ```
 
 ## Use
@@ -81,14 +81,14 @@ disambiguates a dozen APIs that all share a bare `/v1/projects` path on one port
 **Terraform / OpenTofu**
 
 ```bash
-minis3ns tf-provider --project s3ns:demo-project > provider.tf
+minigcd tf-provider --project s3ns:demo-project > provider.tf
 tofu init && tofu apply
 ```
 
 **gcloud**
 
 ```bash
-minis3ns gcloud-config | bash    # writes into your active configuration
+minigcd gcloud-config | bash    # writes into your active configuration
 ```
 
 **Python**
@@ -113,9 +113,9 @@ client = storage.Client(
 > **Gotcha.** The Google SDKs compare `credentials.universe_domain` against the client's
 > configured `universe_domain` and abort on mismatch — the most common reason a naive endpoint
 > override fails against a sovereign cloud. Set both, or use a credentials file from
-> `minis3ns seed`, which carries `"universe_domain": "s3nsapis.fr"`.
+> `minigcd seed`, which carries `"universe_domain": "s3nsapis.fr"`.
 
-`minis3ns env` prints every variable the client libraries read directly, including
+`minigcd env` prints every variable the client libraries read directly, including
 `PUBSUB_EMULATOR_HOST`.
 
 There is also a **transparent mode** that serves `https://*.s3nsapis.fr` from localhost so
@@ -125,11 +125,11 @@ unmodified application code runs untouched — see the
 ## Services
 
 One page per emulated API. Each covers what the service is, what Cloud de Confiance changes
-about it, what minis3ns actually implements (and where it stops), and a Terraform example.
+about it, what minigcd actually implements (and where it stops), and a Terraform example.
 
 Most examples both validate against the emulator and provision on S3NS. Where the Terraform
 provider cannot be pointed at the emulator for a resource, the page splits into **Validate
-against minis3ns** (a verified `curl`) and **Provision on S3NS** (the real HCL) and says why —
+against minigcd** (a verified `curl`) and **Provision on S3NS** (the real HCL) and says why —
 see [known Terraform limitations](../README.md#known-terraform-limitations).
 
 ### Access and resource management
@@ -235,7 +235,7 @@ them answer 501 `UNIMPLEMENTED`; they have no page here until they are emulated:
 | Gemini Enterprise Agent Platform | `aiplatform` |
 | Managed Service for Apache Spark | `dataproc` |
 
-## What minis3ns is not
+## What minigcd is not
 
 It is a **development tool, not a security boundary**. It mints structurally valid but
 unverifiable tokens, accepts any credential, and never checks authorization —

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from minis3ns.application.payload import apply_update_mask
+from minigcd.application.payload import apply_update_mask
 
 RESOURCE = {
     "labels": {"env": "prod"},

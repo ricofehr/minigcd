@@ -1,7 +1,7 @@
 # supported-toolchain Specification
 
 ## Purpose
-Defines the Python runtimes, dependency floors and Terraform provider versions minis3ns is built
+Defines the Python runtimes, dependency floors and Terraform provider versions minigcd is built
 and verified against, so users know what they can install it with.
 
 ## Requirements

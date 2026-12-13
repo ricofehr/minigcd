@@ -12,9 +12,9 @@ version and a regional secret, a Filestore instance, a Composer 3 environment, a
 Transfer agent pool and job, an Essential Contact and a Cloud Quotas preference.
 
 ```bash
-minis3ns serve &
+minigcd serve &
 cd tests/tofu
-minis3ns tf-provider --project s3ns:demo-project > provider.tf
+minigcd tf-provider --project s3ns:demo-project > provider.tf
 tofu init
 tofu apply -auto-approve
 tofu plan -detailed-exitcode   # must exit 0: no drift
@@ -48,7 +48,7 @@ declared reads back as one Terraform has to remove. It has already caught these:
 - `google_sql_database_instance` returning an empty `maintenance_window`
 - Artifact Registry reading only `repositoryId` when the provider sends `repository_id`
 
-`provider.tf` also declares `var.minis3ns_endpoint`, which `main.tf` references — so running
+`provider.tf` also declares `var.minigcd_endpoint`, which `main.tf` references — so running
 the fixture without generating it fails immediately rather than applying against real Google
 Cloud with whatever application-default credentials happen to be present.
 

@@ -2,7 +2,7 @@
 #
 # An instance template plus a managed instance group, rather than the single instance the
 # small form factor uses. The template carries the same hardening — Shielded VM, no external
-# IP, OS Login, a dedicated service account — and that is not cosmetic: minis3ns applies the
+# IP, OS Login, a dedicated service account — and that is not cosmetic: minigcd applies the
 # S3NS machine, disk and provisioning rules to a template exactly as it does to an
 # instances.insert, so a template naming a machine type Cloud de Confiance does not sell fails
 # here rather than at rollout.

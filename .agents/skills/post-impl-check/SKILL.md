@@ -43,7 +43,7 @@ demonstrably wrong for that line, and say so.
 ## Step 3 — Tests
 
 Run the smallest suite that exercises the diff with `pytest` (CI's `test` job runs
-`pytest -q --cov=minis3ns`). A change to a wire format or a client-facing API also runs
+`pytest -q --cov=minigcd`). A change to a wire format or a client-facing API also runs
 `pytest -q tests/conformance -m conformance`; a change to the Terraform generators or the IaC
 fixture also runs the `tests/tofu/` apply / no-drift plan / destroy cycle against a local
 emulator, as CI's `iac` job does. Fix and re-run, at most 5

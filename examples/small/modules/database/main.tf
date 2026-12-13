@@ -46,7 +46,7 @@ resource "google_sql_database_instance" "primary" {
 
       # This publishes a service attachment; it does not connect anything to it. A real
       # deployment also needs a consumer endpoint — an internal address and a forwarding rule
-      # in the client VPC targeting psc_service_attachment_link. minis3ns has no data plane,
+      # in the client VPC targeting psc_service_attachment_link. minigcd has no data plane,
       # so an instance with no endpoint looks exactly like one with a working endpoint.
       psc_config {
         psc_enabled               = true

@@ -6,7 +6,7 @@ import base64
 
 import pytest
 
-from minis3ns.interfaces.generators import terraform_provider
+from minigcd.interfaces.generators import terraform_provider
 
 from .conftest import PROJECT
 

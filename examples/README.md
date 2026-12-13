@@ -1,7 +1,7 @@
 # Examples
 
 Two complete three-tier applications, written the way you would actually deploy on
-**S3NS Cloud de Confiance**, and applied against a local minis3ns.
+**S3NS Cloud de Confiance**, and applied against a local minigcd.
 
 ```bash
 ./run.sh                 # small, the default
@@ -68,7 +68,7 @@ project.
 
 ## What the S3NS guardrails forced
 
-These are not stylistic choices. minis3ns refuses each alternative with the rule that names
+These are not stylistic choices. minigcd refuses each alternative with the rule that names
 the restriction, which is the point of developing against it rather than against a generic
 GCP emulator.
 
@@ -140,8 +140,8 @@ Beyond what the guardrails force:
 
 `run.sh` writes two files into each environment directory. Both are gitignored.
 
-- **`provider.tf`** — from `minis3ns tf-provider`. It hard-codes the emulator's host and port
-  and declares `var.minis3ns_endpoint`. With the file missing, every reference to that variable
+- **`provider.tf`** — from `minigcd tf-provider`. It hard-codes the emulator's host and port
+  and declares `var.minigcd_endpoint`. With the file missing, every reference to that variable
   is undeclared and Terraform stops before touching anything — which is the real protection
   against applying to Google Cloud with whatever application-default credentials happen to be
   present. The `check` block in `versions.tf` is a second, weaker net: a failed `check`
@@ -152,7 +152,7 @@ Beyond what the guardrails force:
 ## Working around the provider, not the emulator
 
 Three things are done outside Terraform. All three are limitations of the Google provider
-against **any** endpoint override, not of minis3ns, and all three are covered in "Known
+against **any** endpoint override, not of minigcd, and all three are covered in "Known
 Terraform limitations" in the [root README](../README.md).
 
 - **The project** is created by `lib/bootstrap.sh`. `google_project`'s creation state machine
@@ -170,7 +170,7 @@ Terraform limitations" in the [root README](../README.md).
 
 Two more differences worth knowing about:
 
-- **No autoscaler.** The large example's group runs at a fixed size: minis3ns has no
+- **No autoscaler.** The large example's group runs at a fixed size: minigcd has no
   `autoscalers` collection.
 - **Nothing boots.** The emulator is a control plane. The VMs have no operating system, the
   GKE cluster has no Kubernetes API behind it, and no PostgreSQL listens on the Cloud SQL
@@ -179,19 +179,19 @@ Two more differences worth knowing about:
 
 ## Re-running
 
-minis3ns keeps state in memory unless `MINIS3NS_PERSIST` is set, so restarting it empties it.
+minigcd keeps state in memory unless `MINIGCD_PERSIST` is set, so restarting it empties it.
 `run.sh` notices — if the project is definitely gone, everything the example created is gone
 with it, and it discards the local Terraform state rather than letting a refresh fail on
 resources that no longer exist. Only a 404 counts as gone: an unreachable emulator leaves the
 state alone and lets Terraform fail loudly instead.
 
-**A run is ephemeral unless you own the emulator.** When `run.sh` starts minis3ns it also
+**A run is ephemeral unless you own the emulator.** When `run.sh` starts minigcd it also
 stops it on the way out, so the deployment disappears with the process — and a later
 `--destroy` finds nothing to destroy. Start the emulator yourself and every invocation reuses
 it:
 
 ```bash
-minis3ns serve &
+minigcd serve &
 ./run.sh large              # 61 resources, no drift
 ./run.sh large --destroy    # 61 destroyed
 ```

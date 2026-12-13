@@ -43,13 +43,13 @@ Everything after that is yours:
 5. generate a login config against
    `locations/global/workforcePools/POOL_ID/providers/PROVIDER_ID`
 
-So federation is customer-authored configuration that can be wrong — which is why minis3ns
+So federation is customer-authored configuration that can be wrong — which is why minigcd
 models it.
 
 Sources: <https://documentation.s3ns.fr/docs/get-started-tpc/set-up-identity-provider>,
 <https://documentation.s3ns.fr/docs/overview/tpc-key-differences>
 
-## In minis3ns
+## In minigcd
 
 Three endpoints:
 
@@ -75,7 +75,7 @@ mean.
 
 **Everything else about the credential is unchecked.** The subject token's issuer, signature,
 audience and expiry are not validated — it is not even read — and the returned token is
-`minis3ns.sts.<base64 of unsigned claims>`, not a signed JWT. Nothing on the request side ever
+`minigcd.sts.<base64 of unsigned claims>`, not a signed JWT. Nothing on the request side ever
 reads a token either: you can drop the `Authorization` header entirely and every call still
 succeeds. What this proves is that your client completes the exchange and carries the result
 into a subsequent call, and that your audience resolves — not that your federation is secure.
@@ -83,7 +83,7 @@ into a subsequent call, and that your audience resolves — not that your federa
 Not implemented: the OIDC web-SSO login flow, provider keys and pool subjects. Those need a
 real identity provider and a browser.
 
-In transparent mode `sts.s3nsapis.fr` serves both paths. `minis3ns dns` also writes an
+In transparent mode `sts.s3nsapis.fr` serves both paths. `minigcd dns` also writes an
 `oauth2.s3nsapis.fr` line into `/etc/hosts` — useful for pinning the name away from the real
 host, but the gateway does not route on it, so point clients at `sts.s3nsapis.fr`.
 
@@ -93,7 +93,7 @@ never enable anything.
 ## Terraform
 
 The pools and providers are IAM resources, and they reach the emulator through **their own**
-endpoint arguments — see [IAM](iam.md). `minis3ns tf-provider` emits all of them.
+endpoint arguments — see [IAM](iam.md). `minigcd tf-provider` emits all of them.
 
 ```hcl
 resource "google_iam_workforce_pool" "corp" {
@@ -115,7 +115,7 @@ resource "google_iam_workforce_pool_provider" "okta" {
 
   oidc {
     issuer_uri = "https://example.okta.com"
-    client_id  = "minis3ns"
+    client_id  = "minigcd"
 
     client_secret {
       value {
@@ -170,7 +170,7 @@ curl -s -X POST localhost:4599/sts/v1/token \
       }'
 ```
 
-`subjectToken` is a placeholder — **never paste a real IdP assertion here.** minis3ns
+`subjectToken` is a placeholder — **never paste a real IdP assertion here.** minigcd
 discards it unread, but a snapshot or a local proxy log would keep it.
 
 Misspell the pool or provider in that audience and the exchange is refused, which is the

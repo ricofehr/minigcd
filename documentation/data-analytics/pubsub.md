@@ -19,7 +19,7 @@ attached to it, either by pulling or by having messages pushed to an HTTP endpoi
 
 Source: <https://documentation.s3ns.fr/pubsub/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 The most fully emulated service in the catalog, and the only one served over **both REST and
 gRPC**. `PUBSUB_EMULATOR_HOST` is honoured, so the stock client libraries — which use gRPC by

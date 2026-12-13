@@ -20,7 +20,7 @@ the key may be used.
 
 Source: <https://documentation.s3ns.fr/docs/overview/tpc-key-differences>
 
-## In minis3ns
+## In minigcd
 
 Full v2 CRUD — create, get, list, patch, delete — plus `getKeyString`, which is a separate call
 on the real API because the key material is not returned by the normal read.
@@ -29,7 +29,7 @@ Keys are created under `projects/{project}/locations/global/keys/{key}`, and cre
 long-running operation that is already `done`, matching the real wire format so the Terraform
 provider does not sit polling.
 
-The generated `keyString` is a `MINIS3NS-` prefixed value. **It is not a credential** — the
+The generated `keyString` is a `MINIGCD-` prefixed value. **It is not a credential** — the
 emulator accepts any key, or none, on every subsequent request. `restrictions` are stored and
 echoed back verbatim but never enforced, so a key restricted to one API will still work against
 all of them.

@@ -24,7 +24,7 @@ it to query open-format data in place, without loading it.
 
 Source: <https://documentation.s3ns.fr/bigquery/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Catalogs are create, read, list and delete; databases and tables add patch, and tables add
 `rename`. Deleting a catalog removes its databases and tables; deleting a database removes
@@ -32,7 +32,7 @@ its tables.
 
 **Metadata only.** A table here records a `locationUri` and Hive options; the emulator does not
 read Iceberg metadata, does not validate that the location exists in Cloud Storage, and
-BigQuery in minis3ns does not query these tables — the DuckDB engine backing
+BigQuery in minigcd does not query these tables — the DuckDB engine backing
 [BigQuery](bigquery.md) is separate. What you can validate is that your catalog structure and
 Terraform are right.
 
@@ -56,5 +56,5 @@ resource "google_biglake_database" "raw" {
 ```
 
 `location_uri` points at a bucket — on real S3NS it must exist and be readable by the caller;
-minis3ns does not check, so create it with `google_storage_bucket` if you want the dependency
+minigcd does not check, so create it with `google_storage_bucket` if you want the dependency
 to be real.

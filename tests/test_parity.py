@@ -1,4 +1,4 @@
-"""The S3NS parity guardrails — the behaviour that distinguishes minis3ns from a GCP emulator.
+"""The S3NS parity guardrails — the behaviour that distinguishes minigcd from a GCP emulator.
 
 Each test names a documented Cloud de Confiance restriction and asserts the emulator fails
 the request locally instead of letting it reach a deploy.
@@ -10,9 +10,9 @@ import logging
 
 import pytest
 
-from minis3ns.application.parity import ParityMode, ParityRules
-from minis3ns.domain import catalog
-from minis3ns.domain.errors import InvalidArgument, S3nsUnsupported
+from minigcd.application.parity import ParityMode, ParityRules
+from minigcd.domain import catalog
+from minigcd.domain.errors import InvalidArgument, S3nsUnsupported
 
 from .conftest import PROJECT
 
@@ -60,13 +60,13 @@ class TestParityRules:
 
     def test_warn_mode_logs_instead_of_raising(self, caplog):
         rules = ParityRules(mode=ParityMode.WARN)
-        with caplog.at_level(logging.WARNING, logger="minis3ns.parity"):
+        with caplog.at_level(logging.WARNING, logger="minigcd.parity"):
             rules.check_location("EU")
         assert "multi-region" in caplog.text
 
     def test_off_mode_is_silent(self, caplog):
         rules = ParityRules(mode=ParityMode.OFF)
-        with caplog.at_level(logging.WARNING, logger="minis3ns.parity"):
+        with caplog.at_level(logging.WARNING, logger="minigcd.parity"):
             rules.check_location("EU")
         assert caplog.text == ""
 
@@ -270,7 +270,7 @@ class TestCatalogCompletionRules:
 
     def test_perimeter_services_follow_the_universe(self):
         """The supported list is catalog keys, so it survives a different universe domain."""
-        from minis3ns.domain.universe import Universe
+        from minigcd.domain.universe import Universe
 
         rules = ParityRules(universe=Universe(api_domain="example.test"))
         rules.check_perimeter_services(["storage.example.test"])
@@ -308,7 +308,7 @@ class TestCatalogCompletionRules:
     )
     def test_warn_mode_downgrades_every_new_rule(self, caplog, method, argument):
         rules = ParityRules(mode=ParityMode.WARN)
-        with caplog.at_level(logging.WARNING, logger="minis3ns.parity"):
+        with caplog.at_level(logging.WARNING, logger="minigcd.parity"):
             getattr(rules, method)(argument)
         assert "Cloud de Confiance" in caplog.text
 

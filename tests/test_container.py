@@ -163,7 +163,7 @@ class TestClusters:
         body = client.get(f"{BASE}/clusters/{cluster}").json()
         assert body["endpoint"].count(".") == 3
         decoded = base64.b64decode(body["masterAuth"]["clusterCaCertificate"]).decode()
-        assert "minis3ns" in decoded
+        assert "minigcd" in decoded
 
     def test_observability_points_at_the_s3ns_endpoints(self, client, cluster):
         body = client.get(f"{BASE}/clusters/{cluster}").json()
@@ -260,7 +260,7 @@ class TestEnumEncoding:
         [(2, "REGULAR"), (3, "STABLE"), ("REGULAR", "REGULAR"), (None, None)],
     )
     def test_normalise_channel(self, encoded, expected):
-        from minis3ns.application.services.container import normalise_channel
+        from minigcd.application.services.container import normalise_channel
 
         assert normalise_channel(encoded) == expected
 

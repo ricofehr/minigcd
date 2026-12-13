@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "minis3ns"
+name = "minigcd"
 version = "0.1.0"
 description = "Local emulator for the GCP managed services available on S3NS Cloud de Confiance"
 readme = "README.md"
@@ -50,15 +50,15 @@ conformance = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/ricofehr/minis3ns"
-Issues = "https://github.com/ricofehr/minis3ns/issues"
+Homepage = "https://github.com/ricofehr/minigcd"
+Issues = "https://github.com/ricofehr/minigcd/issues"
 
 [project.scripts]
-minis3ns = "minis3ns.interfaces.cli:main"
-s3nslocal = "minis3ns.interfaces.s3nslocal:main"
+minigcd = "minigcd.interfaces.cli:main"
+s3nslocal = "minigcd.interfaces.s3nslocal:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["minis3ns"]
+packages = ["minigcd"]
 
 [tool.black]
 line-length = 100
@@ -72,8 +72,8 @@ line_length = 100
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-filterwarnings = ["error::DeprecationWarning:minis3ns.*"]
+filterwarnings = ["error::DeprecationWarning:minigcd.*"]
 markers = ["conformance: drives the emulator through the real google-cloud-* clients"]
 
 [tool.coverage.run]
-source = ["minis3ns"]
+source = ["minigcd"]

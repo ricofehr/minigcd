@@ -25,7 +25,7 @@ answer, so this is the first service a new environment touches.
 
 Source: <https://documentation.s3ns.fr/resource-manager/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Projects and folders are full CRUD at `v3`, with `getIamPolicy` / `setIamPolicy` /
 `testIamPermissions` on projects.
@@ -55,7 +55,7 @@ is visible through the other.
 >
 > The create and the read both succeed, but the provider then stalls inside its own
 > project-creation state machine — it expects billing, quota and organization services that
-> Cloud de Confiance does not expose and minis3ns does not emulate. The apply hangs rather than
+> Cloud de Confiance does not expose and minigcd does not emulate. The apply hangs rather than
 > failing.
 >
 > In practice this matters less than it sounds: on Cloud de Confiance projects are normally
@@ -63,7 +63,7 @@ is visible through the other.
 > is provisioned for you. Create the project first, then let Terraform manage what is inside
 > it.
 
-### Validate against minis3ns
+### Validate against minigcd
 
 ```bash
 curl -s -X POST localhost:4599/cloudresourcemanager/v3/projects \

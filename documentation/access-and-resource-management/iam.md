@@ -32,12 +32,12 @@ The token exchange itself is [STS](sts.md).
 
 Source: <https://documentation.s3ns.fr/iam/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Service accounts get full lifecycle — create, get, list, patch, delete, `enable`, `disable` —
 along with key creation, listing and deletion. A created key returns a credentials file
 carrying `"universe_domain": "s3nsapis.fr"` — the field the Google SDKs compare against the
-client's configured universe — and `minis3ns seed` hands you one in a single call.
+client's configured universe — and `minigcd seed` hands you one in a single call.
 
 The **private key in it is a placeholder, not a PEM**, so
 `service_account.Credentials.from_service_account_info()` rejects it. Use
@@ -68,14 +68,14 @@ identity provider and a browser.
 
 **The emulator never verifies a token and never checks authorization.** Keys are unverifiable,
 `testIamPermissions` answers yes to every permission asked, and a policy is stored and returned
-but never consulted. This is what keeps Terraform plans clean; it also means minis3ns cannot
+but never consulted. This is what keeps Terraform plans clean; it also means minigcd cannot
 tell you that a binding is missing.
 
 ## Terraform
 
 > ### Terraform cannot reach the emulator for this API — and does not fail safe
 >
-> This is a limitation of the Terraform provider, not of minis3ns, but it is the one to know
+> This is a limitation of the Terraform provider, not of minigcd, but it is the one to know
 > about because of how it fails. `google_service_account` and `google_project_iam_custom_role`
 > are handwritten resources built on the provider's shared IAM client, which rebuilds its base
 > path from the universe domain and discards `iam_custom_endpoint`. Requests then go to the
@@ -85,7 +85,7 @@ tell you that a binding is missing.
 > So an IAM resource in a configuration you believe is pointed at localhost leaves your machine.
 > What goes with it depends on how you built the provider block:
 >
-> - **With `minis3ns tf-provider`**, `access_token = "minis3ns-local"` is set, so the call is
+> - **With `minigcd tf-provider`**, `access_token = "minigcd-local"` is set, so the call is
 >   rejected at the far end. The request body still goes out — service account id, display name,
 >   project id, the custom role's permission list — along with your source IP.
 > - **With your own `provider "google"` block and no `access_token`**, the provider falls back to
@@ -95,7 +95,7 @@ tell you that a binding is missing.
 > To contain it, pin the name locally before you apply:
 >
 > ```bash
-> minis3ns dns | sudo tee -a /etc/hosts    # maps *.s3nsapis.fr to 127.0.0.1
+> minigcd dns | sudo tee -a /etc/hosts    # maps *.s3nsapis.fr to 127.0.0.1
 > ```
 >
 > IAM *bindings* on other services (`google_storage_bucket_iam_member`,
@@ -106,12 +106,12 @@ tell you that a binding is missing.
 > **One API, three endpoint arguments.** `google_iam_workforce_pool` and its provider read
 > `iam_workforce_pool_custom_endpoint`; `google_iam_workload_identity_pool` and its provider
 > read `iam_beta_custom_endpoint`. **Neither responds to `iam_custom_endpoint`** — set only
-> that one and both go to the real `iam.s3nsapis.fr` instead. `minis3ns tf-provider` emits
+> that one and both go to the real `iam.s3nsapis.fr` instead. `minigcd tf-provider` emits
 > all three, pointing at the same `/iam/v1/` root.
 
-### Validate against minis3ns
+### Validate against minigcd
 
-Drive the API directly — this is what `minis3ns seed` does:
+Drive the API directly — this is what `minigcd seed` does:
 
 ```bash
 B=localhost:4599/iam/v1/projects/s3ns:docs-demo-project

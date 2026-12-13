@@ -20,7 +20,7 @@ down the hierarchy, and the effective policy at any node is the result of mergin
 
 Source: <https://documentation.s3ns.fr/resource-manager/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Policies are full CRUD on all three parent types (`projects/*`, `folders/*`,
 `organizations/*`), keyed by constraint name, plus custom constraints on organizations.

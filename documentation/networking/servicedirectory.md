@@ -18,7 +18,7 @@ instead of hardcoding addresses, and Cloud DNS can expose a namespace as a priva
 
 Source: <https://documentation.s3ns.fr/service-directory/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: namespaces, services and endpoints as full CRUD, IAM on namespaces and services,
 and `services.resolve`.
@@ -38,10 +38,10 @@ routed by it — resolution returns what you registered.
 
 Service Directory has **no resources in the GA `google` provider** — they exist only in
 `google-beta` — and the GA provider has no `service_directory_custom_endpoint` argument for
-`minis3ns tf-provider` to emit, so there is no supported way to point them at the emulator.
+`minigcd tf-provider` to emit, so there is no supported way to point them at the emulator.
 There is therefore no Terraform block that both validates here and provisions on S3NS.
 
-### Validate against minis3ns
+### Validate against minigcd
 
 ```bash
 B=localhost:4599/servicedirectory/v1/projects/s3ns:docs-demo-project/locations/u-france-east1

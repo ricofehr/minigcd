@@ -7,7 +7,7 @@ from pathlib import Path
 
 from cryptography import x509
 
-from minis3ns.infrastructure import tls
+from minigcd.infrastructure import tls
 
 API_DOMAIN = "s3nsapis.fr"
 

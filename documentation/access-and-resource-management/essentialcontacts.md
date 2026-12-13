@@ -20,7 +20,7 @@ email address, a language and the categories it subscribes to.
 
 Source: <https://documentation.s3ns.fr/resource-manager/docs/managing-notification-contacts>
 
-## In minis3ns
+## In minigcd
 
 Implemented: contacts on `projects/<p>`, `folders/<f>` and `organizations/<o>` (create, get,
 list, patch with `updateMask`, delete). A contact reads back with `validationState: VALID`.
@@ -30,7 +30,7 @@ The category rule runs on create and on patch.
 
 ## Terraform
 
-### Validate against minis3ns
+### Validate against minigcd
 
 ```hcl
 resource "google_essential_contacts_contact" "security" {
