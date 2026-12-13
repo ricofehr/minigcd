@@ -25,3 +25,23 @@ examples/*/environments/*/bootstrap.auto.tfvars
 examples/*/environments/*/.terraform/
 examples/*/environments/*/.terraform.lock.hcl
 examples/*/environments/*/terraform.tfstate*
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local agent state (never committed)
+.claude/settings.local.json
+.claude/worktrees/
+.claude/agent-memory/
+
+# Local environment
+.env
+.env.*
+
+# Terraform (OpenTofu) — `*.tfvars` stays trackable: the examples commit theirs on purpose
+*.tfstate.*
+crash.log
+.terraform.tfstate.lock.info
