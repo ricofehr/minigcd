@@ -18,7 +18,7 @@ The published container image SHALL run on the `python:3.14-slim` base and pass 
 
 #### Scenario: Image health
 - **WHEN** the image is built and started
-- **THEN** `/_minis3ns/health` answers 200
+- **THEN** `/_minigcd/health` answers 200
 
 ### Requirement: Dependency floors track current releases
 Runtime and extra dependency floors SHALL be at least the latest release available when the change lands, including duckdb >= 2.0.
