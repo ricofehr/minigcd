@@ -12,13 +12,13 @@ client libraries and some CLI tooling read it to find out where to send requests
 ## On Cloud de Confiance
 
 - The directory lists the Cloud de Confiance catalog — roughly 45 products — not Google
-  Cloud's ~200. minis3ns lists only the APIs it emulates.
+  Cloud's ~200. minigcd lists only the APIs it emulates.
 - Every document points at `*.s3nsapis.fr`, so a client that bootstraps from discovery lands on
   the S3NS universe rather than `googleapis.com`.
 
 Source: <https://documentation.s3ns.fr/docs/discovery>
 
-## In minis3ns
+## In minigcd
 
 Two read-only endpoints:
 
@@ -26,7 +26,7 @@ Two read-only endpoints:
 - `GET /discovery/v1/apis/{api}/{version}/rest` — the document for one API.
 
 Both are **generated rather than stored**: the directory comes from
-`minis3ns/domain/catalog.py`, and a document's method list comes from the live route table, so
+`minigcd/domain/catalog.py`, and a document's method list comes from the live route table, so
 a discovery document cannot claim a method the emulator does not serve.
 
 The documents are thinner than Google's — per-method parameters and resource schemas are not
@@ -42,7 +42,7 @@ mode it is the synthetic root (`/pubsub/v1/`), because the native root only work
 
 There is no Terraform resource — the service is read-only and manages nothing.
 
-### Validate against minis3ns
+### Validate against minigcd
 
 ```bash
 # every emulated API, and where to reach it

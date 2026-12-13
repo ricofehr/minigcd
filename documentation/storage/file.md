@@ -21,7 +21,7 @@ the VPC networks it is reachable from. Compute Engine VMs and GKE pods mount it 
 
 Source: <https://documentation.s3ns.fr/filestore/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: instances (create, get, list, patch with `updateMask`, delete) and polling of
 their operations. Mutations return an operation that is already `done`. An instance is born
@@ -33,7 +33,7 @@ replicas are not implemented, and `directoryServices` is not checked.
 
 ## Terraform
 
-### Validate against minis3ns
+### Validate against minigcd
 
 ```hcl
 resource "google_filestore_instance" "files" {

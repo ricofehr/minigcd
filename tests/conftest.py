@@ -3,10 +3,10 @@ from __future__ import annotations
 import pytest
 from starlette.testclient import TestClient
 
-from minis3ns.application.parity import ParityMode
-from minis3ns.config import Settings
-from minis3ns.context import build_context
-from minis3ns.infrastructure.http.gateway import create_app
+from minigcd.application.parity import ParityMode
+from minigcd.config import Settings
+from minigcd.context import build_context
+from minigcd.infrastructure.http.gateway import create_app
 
 PROJECT = "s3ns:demo-project"
 BARE_PROJECT = "demo-project"
@@ -57,7 +57,7 @@ def workforce_provider(client: TestClient) -> str:
                     "google.subject": "assertion.sub",
                     "google.posix_username": "assertion.sub.split('@')[0]",
                 },
-                "oidc": {"issuerUri": "https://idp.example.fr", "clientId": "minis3ns"},
+                "oidc": {"issuerUri": "https://idp.example.fr", "clientId": "minigcd"},
             },
         ).status_code
         == 200

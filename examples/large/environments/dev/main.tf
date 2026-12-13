@@ -13,10 +13,10 @@ locals {
   name_prefix = "${var.name_prefix}-${var.environment}"
 
   labels = {
-    environment  = var.environment
-    form-factor  = "large"
-    managed-by   = "terraform"
-    minis3ns-app = "three-tier"
+    environment = var.environment
+    form-factor = "large"
+    managed-by  = "terraform"
+    minigcd-app = "three-tier"
   }
 
   # Every API this configuration calls. Cloud de Confiance refuses calls to an API that
@@ -179,7 +179,7 @@ resource "tls_self_signed_cert" "lb" {
 
   subject {
     common_name  = var.tls_common_name
-    organization = "minis3ns example"
+    organization = "minigcd example"
   }
 
   validity_period_hours = 8760

@@ -1,4 +1,4 @@
-# minis3ns
+# minigcd
 
 Local emulator for the GCP managed services available on **[S3NS Cloud de Confiance](https://www.s3ns.io/)**
 — the Thales × Google sovereign cloud qualified SecNumCloud 3.2.
@@ -8,6 +8,31 @@ exposes — **plus guardrails that reject what S3NS rejects**.
 
 Inspired by [ministack](https://github.com/ministackorg/ministack) (the AWS emulator), adapted
 to a universe that dispatches on hostname instead of a signed credential scope.
+
+## The name
+
+*minigcd* is a mini **Google Cloud Dedicated**: Google Cloud run in its own universe by a
+sovereign partner, with its own API domain, region and product catalog. Cloud de Confiance,
+which S3NS operates, is such a universe, and it is the one this emulator reproduces today —
+hence its domains (`s3nsapis.fr`), project prefix (`s3ns:`) and restrictions throughout. The
+project used to be called *minis3ns*; the new name does not tie it to one operator.
+
+Coming from *minis3ns* — a clean break, nothing reads the old names any more:
+
+- the package, the command and the image are `minigcd`: `pip uninstall minis3ns` before
+  `pip install .`, or the old `minis3ns` command stays on `PATH`, broken;
+- the environment variables are `MINIGCD_*`, the control plane `/_minigcd/*`, the default
+  state directory `.minigcd` (the compose volume `minigcd-state`), and the default demo
+  project `s3ns:minigcd-demo`; old state is not migrated;
+- the generated Terraform variable is `minigcd_endpoint`, so code referring to
+  `var.minis3ns_endpoint` has to follow;
+- guardrail errors carry `@type` `type.googleapis.com/minigcd.ParityViolation` and domain
+  `minigcd.parity`, and emulator tokens start with `minigcd.`;
+- transparent mode makes a new local CA: run `minigcd ca` and trust it, remove the old
+  "minis3ns local CA" from the system trust store, delete the old `.minis3ns/` directory (it
+  holds that CA's private key), and drop the old `# minis3ns` block from `/etc/hosts` before
+  appending `minigcd dns`;
+- `s3nslocal` keeps its name.
 
 ## Why not just a GCP emulator
 
@@ -25,7 +50,7 @@ part that breaks deployments:
 | Catalog | ~200 products | ~45 products |
 
 Code that works against `googleapis.com` can still fail on S3NS — a multi-region bucket, a
-project id without the prefix, an API that Cloud de Confiance does not offer. minis3ns fails
+project id without the prefix, an API that Cloud de Confiance does not offer. minigcd fails
 those **locally, at development time**, with an error naming the restriction:
 
 ```console
@@ -105,32 +130,32 @@ Resource Manager), which is where that failure actually bites. Projects the emul
 auto-creates because a request happened to name one get every API enabled — you never asked
 for that project, so being made to bootstrap it would be friction with no fidelity gain.
 
-Set `MINIS3NS_PARITY=warn` (or `off`) if you want a permissive GCP emulator instead.
+Set `MINIGCD_PARITY=warn` (or `off`) if you want a permissive GCP emulator instead.
 
 ## Install and run
 
-minis3ns is not published on PyPI — build it from this repository into a local virtual
+minigcd is not published on PyPI — build it from this repository into a local virtual
 environment:
 
 ```bash
-git clone https://github.com/ricofehr/minis3ns.git && cd minis3ns
+git clone https://github.com/ricofehr/minigcd.git && cd minigcd
 python3 -m venv .venv && source .venv/bin/activate
 pip install .                  # add ".[grpc]" google-cloud-pubsub for the Pub/Sub gRPC listener
-minis3ns serve                 # http://127.0.0.1:4599, Pub/Sub gRPC on :4600
+minigcd serve                  # http://127.0.0.1:4599, Pub/Sub gRPC on :4600
 ```
 
 The `pip install` step builds the wheel from `pyproject.toml` (hatchling) and puts the
-`minis3ns` and `s3nslocal` entry points on the venv's `PATH`. Use `pip install -e .` if you
+`minigcd` and `s3nslocal` entry points on the venv's `PATH`. Use `pip install -e .` if you
 intend to edit the source.
 
 ```bash
 docker compose up -d
-curl localhost:4599/_minis3ns/health
+curl localhost:4599/_minigcd/health
 ```
 
 ```bash
-minis3ns doctor                # check the setup
-minis3ns catalog               # what S3NS offers, and what is emulated
+minigcd doctor                # check the setup
+minigcd catalog               # what S3NS offers, and what is emulated
 ```
 
 A VM, the S3NS way — note that the network has to exist first, and that only C4, C3, M3 and
@@ -191,7 +216,7 @@ curl -X POST $B/zones/u-france-east1-a/instances \
 
 These three are in the S3NS catalog, so enabling one through Service Usage succeeds and the
 `catalog` rule does not call them unavailable. Calls to them answer **501 `UNIMPLEMENTED`**,
-and `minis3ns tf-provider` / `gcloud-config` generate no endpoint for them. S3NS offers no
+and `minigcd tf-provider` / `gcloud-config` generate no endpoint for them. S3NS offers no
 Terraform for Bigtable, and has published no differences page for the other two.
 
 | Product | Endpoint |
@@ -204,13 +229,13 @@ Essential Contacts is not on the S3NS products page, but it is one of the twenty
 VPC Service Controls perimeter can restrict, so it has an endpoint too.
 
 📖 **[`documentation/`](documentation/README.md) has a page per service** — what it is, what
-Cloud de Confiance changes about it, what minis3ns actually implements and where it stops, and
+Cloud de Confiance changes about it, what minigcd actually implements and where it stops, and
 a Terraform example verified against a live emulator.
 
 Several catalogued products share one endpoint, because that is how Google's APIs are
 organised — Cloud Armor and Cloud NAT are Compute Engine resources, not services of their own,
 and Terraform's `google_compute_security_policy` and `google_compute_router_nat` send traffic
-to `compute/v1`. `minis3ns catalog` lists them under the API that serves them:
+to `compute/v1`. `minigcd catalog` lists them under the API that serves them:
 
 | Catalogued product | Served by |
 |---|---|
@@ -246,7 +271,7 @@ The same boundary applies to the newer services:
 | **Cloud Run, Filestore, Managed Airflow** | resources, URLs, operations; `jobs:run` records an execution | **no container, NFS server or Airflow runs** |
 | **Storage Transfer, Cloud Quotas** | jobs, agent pools, quota preferences | no data is copied; every quota is granted as asked |
 
-Cloud KMS destroys its key material on `POST /_minis3ns/reset`, like everything else. It is
+Cloud KMS destroys its key material on `POST /_minigcd/reset`, like everything else. It is
 emulated key material in a development tool — see [Security](#security).
 
 ## Connecting clients
@@ -262,7 +287,7 @@ on a single port.
 **Terraform**
 
 ```bash
-minis3ns tf-provider > provider_override.tf
+minigcd tf-provider > provider_override.tf
 terraform init && terraform apply
 ```
 
@@ -271,7 +296,7 @@ provider "google" {
   project                 = "s3ns:demo-project"
   region                  = "u-france-east1"
   universe_domain         = "s3nsapis.fr"
-  access_token            = "minis3ns-local"
+  access_token            = "minigcd-local"
   storage_custom_endpoint = "http://localhost:4599/storage/v1/"
   pubsub_custom_endpoint  = "http://localhost:4599/pubsub/v1/"
   # …one per emulated service
@@ -281,7 +306,7 @@ provider "google" {
 **gcloud**
 
 ```bash
-minis3ns gcloud-config | bash          # writes into your active gcloud configuration
+minigcd gcloud-config | bash          # writes into your active gcloud configuration
 s3nslocal gcloud storage buckets list --project s3ns:demo-project   # or leave it untouched
 ```
 
@@ -312,12 +337,12 @@ Pub/Sub uses gRPC and honours the standard variable:
 export PUBSUB_EMULATOR_HOST=localhost:4600
 ```
 
-`minis3ns env` prints every variable the client libraries read directly.
+`minigcd env` prints every variable the client libraries read directly.
 
 > **Gotcha.** Google SDKs compare `credentials.universe_domain` against the client's configured
 > `universe_domain` and abort on mismatch — this is the single most common reason a naive
 > endpoint override fails against a sovereign cloud. Set both, or use a credentials file from
-> `minis3ns seed`, which carries `"universe_domain": "s3nsapis.fr"`.
+> `minigcd seed`, which carries `"universe_domain": "s3nsapis.fr"`.
 
 ### Transparent mode
 
@@ -325,9 +350,9 @@ Serves `https://*.s3nsapis.fr` from localhost so **unmodified** application code
 — the same bytes on the wire against the emulator and against real S3NS.
 
 ```bash
-minis3ns ca                              # generate the local CA, prints how to trust it
-minis3ns dns | sudo tee -a /etc/hosts    # map *.s3nsapis.fr to 127.0.0.1
-sudo minis3ns serve --transparent        # :443, host-based routing
+minigcd ca                              # generate the local CA, prints how to trust it
+minigcd dns | sudo tee -a /etc/hosts    # map *.s3nsapis.fr to 127.0.0.1
+sudo minigcd serve --transparent        # :443, host-based routing
 ```
 
 Only `GOOGLE_CLOUD_UNIVERSE_DOMAIN=s3nsapis.fr` is then needed. `oauth2.s3nsapis.fr` and
@@ -337,35 +362,35 @@ Only `GOOGLE_CLOUD_UNIVERSE_DOMAIN=s3nsapis.fr` is then needed. `oauth2.s3nsapis
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `MINIS3NS_HOST` | `127.0.0.1` | bind address |
-| `MINIS3NS_PORT` | `4599` | HTTP port |
-| `MINIS3NS_GRPC_PORT` | `4600` | Pub/Sub gRPC port |
-| `MINIS3NS_PARITY` | `strict` | `strict` \| `warn` \| `off` — how S3NS restrictions are treated |
-| `MINIS3NS_PERSIST` | unset | keep state across restarts |
-| `MINIS3NS_STATE_DIR` | `.minis3ns` | state, objects, DuckDB file and certificates |
-| `MINIS3NS_TRANSPARENT` | unset | serve `https://*.s3nsapis.fr` on `:443` |
-| `MINIS3NS_LOG_LEVEL` | `info` | log verbosity |
+| `MINIGCD_HOST` | `127.0.0.1` | bind address |
+| `MINIGCD_PORT` | `4599` | HTTP port |
+| `MINIGCD_GRPC_PORT` | `4600` | Pub/Sub gRPC port |
+| `MINIGCD_PARITY` | `strict` | `strict` \| `warn` \| `off` — how S3NS restrictions are treated |
+| `MINIGCD_PERSIST` | unset | keep state across restarts |
+| `MINIGCD_STATE_DIR` | `.minigcd` | state, objects, DuckDB file and certificates |
+| `MINIGCD_TRANSPARENT` | unset | serve `https://*.s3nsapis.fr` on `:443` |
+| `MINIGCD_LOG_LEVEL` | `info` | log verbosity |
 
 ## Control plane
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /_minis3ns/health` | version, universe, parity mode, emulated services |
-| `POST /_minis3ns/reset` | wipe all state — call it between tests |
-| `GET /_minis3ns/catalog` | the S3NS product catalog with availability |
-| `GET /_minis3ns/routes` | every registered route template |
-| `POST /_minis3ns/seed` | create a project, a service account and usable credentials |
+| `GET /_minigcd/health` | version, universe, parity mode, emulated services |
+| `POST /_minigcd/reset` | wipe all state — call it between tests |
+| `GET /_minigcd/catalog` | the S3NS product catalog with availability |
+| `GET /_minigcd/routes` | every registered route template |
+| `POST /_minigcd/seed` | create a project, a service account and usable credentials |
 
 ## Architecture
 
 Clean Architecture, dependencies point inward only:
 
 ```
-minis3ns/
+minigcd/
   domain/           universe, catalog, IAM policy, errors, names — no framework imports
   application/      use cases, ports, S3NS parity rules
   infrastructure/   ASGI gateway, routing, gRPC, persistence, object store, DuckDB, TLS
-  interfaces/       minis3ns CLI, s3nslocal, config generators
+  interfaces/       minigcd CLI, s3nslocal, config generators
 ```
 
 `domain/catalog.py` is the single source of truth: routing, Service Usage, the `catalog`
@@ -420,8 +445,8 @@ health check, backend service and Cloud Armor policy, and a Cloud Router with Cl
 then asserts `tofu plan` is empty:
 
 ```bash
-minis3ns serve &
-cd tests/tofu && minis3ns tf-provider --project s3ns:demo-project > provider.tf
+minigcd serve &
+cd tests/tofu && minigcd tf-provider --project s3ns:demo-project > provider.tf
 tofu init && tofu apply -auto-approve
 tofu plan -detailed-exitcode      # must exit 0
 tofu destroy -auto-approve
@@ -444,7 +469,7 @@ client library or `curl` for them, and see the service page in
   resources on the provider's shared IAM client, which rebuilds its base path from the universe
   domain and discards `iam_custom_endpoint`. Requests go to the **real** `iam.s3nsapis.fr` —
   which resolves publicly — so they leave your machine rather than failing. Nothing sensitive
-  goes with them (the generated provider sets `access_token = "minis3ns-local"`), but **an
+  goes with them (the generated provider sets `access_token = "minigcd-local"`), but **an
   endpoint override does not contain all of your traffic.** IAM *bindings* on other services
   are generated resources and work normally.
 - **`google_dns_record_set`.** The provider builds its DNS client with
@@ -459,7 +484,7 @@ client library or `curl` for them, and see the service page in
   anyway — and let Terraform manage what is inside it. The `v1` and `v3` project lifecycles are
   both emulated.
 - **Service Directory.** Its resources exist only in the `google-beta` provider, which has no
-  `service_directory_custom_endpoint` in the GA one — so `minis3ns tf-provider` does not emit
+  `service_directory_custom_endpoint` in the GA one — so `minigcd tf-provider` does not emit
   that argument.
 
 Two more, which shape a configuration rather than blocking one:
@@ -493,7 +518,7 @@ use its project scope).
 
 ## Security
 
-minis3ns is a **development tool, not a security boundary**. It mints structurally valid but
+minigcd is a **development tool, not a security boundary**. It mints structurally valid but
 unverifiable tokens, accepts any credential, and never checks authorization:
 `testIamPermissions` answers yes to everything so Terraform plans stay clean.
 

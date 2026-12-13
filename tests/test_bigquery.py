@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from minis3ns.application.services.bigquery import translate_query
+from minigcd.application.services.bigquery import translate_query
 
 from .conftest import PROJECT
 
@@ -220,7 +220,7 @@ class TestSqlInjection:
     @pytest.mark.parametrize(
         "dataset_id",
         [
-            "ok\"; COPY (SELECT 42) TO '/tmp/minis3ns-pwned.csv'; --",
+            "ok\"; COPY (SELECT 42) TO '/tmp/minigcd-pwned.csv'; --",
             "has-a-dash",
             "has space",
             'quote"inside',
@@ -243,14 +243,14 @@ class TestSqlInjection:
         del table
         for query in (
             "SELECT content FROM read_text('/etc/hosts')",
-            "COPY (SELECT 1) TO '/tmp/minis3ns-should-not-exist.csv'",
+            "COPY (SELECT 1) TO '/tmp/minigcd-should-not-exist.csv'",
             "INSTALL httpfs",
         ):
             response = client.post(
                 f"/bigquery/v2/projects/{PROJECT}/queries", json={"query": query}
             )
             assert response.status_code == 400, query
-        assert not Path("/tmp/minis3ns-should-not-exist.csv").exists()
+        assert not Path("/tmp/minigcd-should-not-exist.csv").exists()
 
     def test_result_size_is_capped(self, client, table):
         del table

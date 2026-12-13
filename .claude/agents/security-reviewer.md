@@ -64,7 +64,7 @@ Documentation addresses (RFC 5737 `192.0.2.0/24`, `198.51.100.0/24`,
 `203.0.113.0/24`) and `example.com` are fine. Narrow exemption in this repository:
 addresses inside `10.0.0.0/8` and `172.16.0.0/12` used as emulated GCP resource
 values (subnetwork, secondary, cluster, service and connector CIDRs, emulated
-internal VM or instance addresses) in `minis3ns/application/services/`,
+internal VM or instance addresses) in `minigcd/application/services/`,
 `tests/`, `examples/`, `documentation/` and `README.md` are not a finding.
 `192.168.0.0/16` is never exempt, and an address that identifies a real machine
 or network is always a finding, wherever it appears. Severity is **HIGH** on a public

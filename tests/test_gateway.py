@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from minis3ns.application.parity import ParityMode
-from minis3ns.config import Settings
-from minis3ns.infrastructure.http.router import Router, compile_template
-from minis3ns.infrastructure.objectstore import FilesystemObjectStore, InMemoryObjectStore
-from minis3ns.infrastructure.persistence import InMemoryStore
+from minigcd.application.parity import ParityMode
+from minigcd.config import DEFAULT_PORT, Settings
+from minigcd.infrastructure.http.router import Router, compile_template
+from minigcd.infrastructure.objectstore import FilesystemObjectStore, InMemoryObjectStore
+from minigcd.infrastructure.persistence import InMemoryStore
 
 from .conftest import PROJECT
 
@@ -39,7 +39,7 @@ class TestRouting:
     def test_unroutable_path_explains_itself(self, client):
         response = client.get("/nope/v1/things")
         assert response.status_code == 404
-        assert "minis3ns catalog" in response.json()["error"]["message"]
+        assert "minigcd catalog" in response.json()["error"]["message"]
 
     def test_unknown_method_on_a_known_service(self, client):
         response = client.get("/storage/v1/nonsense")
@@ -172,7 +172,7 @@ class TestObjectStores:
         assert store.exists("k") is False
 
     def test_read_missing_raises_not_found(self, store):
-        from minis3ns.domain.errors import NotFound
+        from minigcd.domain.errors import NotFound
 
         with pytest.raises(NotFound):
             store.read("absent")
@@ -189,7 +189,7 @@ class TestObjectStores:
 
 class TestControlPlane:
     def test_health_describes_the_universe_and_parity(self, client):
-        body = client.get("/_minis3ns/health").json()
+        body = client.get("/_minigcd/health").json()
         assert body["status"] == "ok"
         assert body["universe"]["apiDomain"] == "s3nsapis.fr"
         assert body["universe"]["region"] == "u-france-east1"
@@ -199,49 +199,63 @@ class TestControlPlane:
         assert {"secretmanager", "run"} <= set(body["services"]["emulated"])
         assert {"bigtableadmin", "dataproc"} <= set(body["services"]["planned"])
 
+    def test_the_former_control_plane_prefix_is_gone(self, client):
+        response = client.get("/_minis3ns/health")
+        assert response.status_code == 404
+
     def test_reset_wipes_state(self, client, bucket):
         assert client.get(f"/storage/v1/b/{bucket}").status_code == 200
-        assert client.post("/_minis3ns/reset").json()["status"] == "reset"
+        assert client.post("/_minigcd/reset").json()["status"] == "reset"
         assert client.get(f"/storage/v1/b/{bucket}").status_code == 404
 
     def test_catalog_lists_every_product(self, client):
-        services = client.get("/_minis3ns/catalog").json()["services"]
+        services = client.get("/_minigcd/catalog").json()["services"]
         keys = {service["key"] for service in services}
         assert {"storage", "pubsub", "bigquery", "compute", "cloudkms"} <= keys
 
     def test_routes_lists_the_registered_templates(self, client):
-        routes = client.get("/_minis3ns/routes").json()
+        routes = client.get("/_minigcd/routes").json()
         assert any("/storage/v1/b" in template for template in routes["storage"])
 
     def test_seed_returns_usable_credentials(self, client):
-        body = client.post("/_minis3ns/seed", json={}).json()
+        body = client.post("/_minigcd/seed", json={}).json()
         assert body["project"]["projectId"].startswith("s3ns:")
         assert body["credentials"]["universe_domain"] == "s3nsapis.fr"
         assert body["serviceAccount"]["email"].endswith("s3ns.iam.gserviceaccount.com")
 
     def test_seed_accepts_a_project_id(self, client):
-        body = client.post("/_minis3ns/seed", json={"projectId": "s3ns:seeded-project"}).json()
+        body = client.post("/_minigcd/seed", json={"projectId": "s3ns:seeded-project"}).json()
         assert body["project"]["projectId"] == "s3ns:seeded-project"
 
     def test_control_plane_errors_use_the_envelope(self, client):
-        response = client.post("/_minis3ns/seed", json={"projectId": "bare-project"})
+        response = client.post("/_minigcd/seed", json={"projectId": "bare-project"})
         assert response.status_code == 400
         assert response.json()["error"]["details"][0]["rule"] == "project-prefix"
 
 
 class TestSettings:
     def test_env_parsing(self, monkeypatch):
-        monkeypatch.setenv("MINIS3NS_PORT", "5000")
-        monkeypatch.setenv("MINIS3NS_PARITY", "warn")
-        monkeypatch.setenv("MINIS3NS_PERSIST", "true")
-        monkeypatch.setenv("MINIS3NS_STATE_DIR", "/tmp/minis3ns-test")
+        monkeypatch.setenv("MINIGCD_PORT", "5000")
+        monkeypatch.setenv("MINIGCD_PARITY", "warn")
+        monkeypatch.setenv("MINIGCD_PERSIST", "true")
+        monkeypatch.setenv("MINIGCD_STATE_DIR", "/tmp/minigcd-test")
 
         settings = Settings.from_env()
         assert settings.port == 5000
         assert settings.parity is ParityMode.WARN
         assert settings.persist is True
-        assert settings.snapshot_path == Path("/tmp/minis3ns-test/state.json")
+        assert settings.snapshot_path == Path("/tmp/minigcd-test/state.json")
         assert settings.duckdb_path.endswith("bigquery.duckdb")
+
+    def test_the_former_variable_prefix_is_ignored(self, monkeypatch):
+        monkeypatch.delenv("MINIGCD_PORT", raising=False)
+        monkeypatch.delenv("MINIGCD_STATE_DIR", raising=False)
+        monkeypatch.setenv("MINIS3NS_PORT", "5000")
+        monkeypatch.setenv("MINIS3NS_STATE_DIR", "/tmp/old-state")
+
+        settings = Settings.from_env()
+        assert settings.port == DEFAULT_PORT
+        assert settings.state_dir == Path(".minigcd")
 
     def test_volatile_settings_have_no_paths(self):
         settings = Settings(persist=False)
@@ -286,14 +300,14 @@ class TestNativePathRouting:
         ],
     )
     def test_every_declared_native_prefix_resolves(self, path, expected):
-        from minis3ns.domain import catalog
+        from minigcd.domain import catalog
 
         resolved = catalog.resolve_path(path)
         assert resolved is not None and resolved[0].key == expected
 
 
 class TestResetIsComplete:
-    """`/_minis3ns/reset` is documented as wiping all state, which means DuckDB and blobs too."""
+    """`/_minigcd/reset` is documented as wiping all state, which means DuckDB and blobs too."""
 
     def test_bigquery_rows_do_not_survive(self, client):
         base = f"/bigquery/v2/projects/{PROJECT}/datasets"
@@ -309,7 +323,7 @@ class TestResetIsComplete:
             f"{base}/sales/tables/orders/insertAll", json={"rows": [{"json": {"item": "before"}}]}
         )
 
-        client.post("/_minis3ns/reset")
+        client.post("/_minigcd/reset")
 
         client.post(base, json={"datasetReference": {"datasetId": "sales"}})
         client.post(
@@ -331,5 +345,5 @@ class TestResetIsComplete:
             content=b"classified",
         )
         context = client.app.state.context
-        client.post("/_minis3ns/reset")
+        client.post("/_minigcd/reset")
         assert not context.objects.exists(f"{bucket}/secret.txt")

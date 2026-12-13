@@ -2,7 +2,7 @@
 
 ## Why
 
-minis3ns has OpenSpec but no agent rules of its own: its workflow, development rules and review
+minigcd has OpenSpec but no agent rules of its own: its workflow, development rules and review
 agents live only in a contributor's home configuration, so a fresh checkout, another harness
 (opencode, Antigravity) or a CI agent works without them. Dependencies are bumped by hand, and
 the shell script and Terraform configurations are not linted by CI.

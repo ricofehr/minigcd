@@ -39,7 +39,7 @@ against the real thing:
 
 Source: <https://documentation.s3ns.fr/sql/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: instances (create, get, list, patch, delete, restart), databases, users, backup
 runs, operations, and the `tiers` and `flags` catalogues.
@@ -61,7 +61,7 @@ will hand you an index error, exactly as it would on Cloud de Confiance.
 **Control plane only — no database listens behind an instance.** There is no MySQL or
 PostgreSQL process, so you cannot connect, run a migration or execute a query. That is the same
 trade-off Compute Engine makes at "the VM does not boot", and the practical answer is one
-`docker run postgres` alongside: minis3ns validates that your *infrastructure* is correct for
+`docker run postgres` alongside: minigcd validates that your *infrastructure* is correct for
 S3NS, and a local container gives you a database.
 
 Deletion protection is honoured through `settings.deletionProtectionEnabled`, the field the
@@ -110,13 +110,13 @@ the fix is in the message.
 > Service Connect instance is reachable once a *consumer* endpoint exists — an internal
 > address and a forwarding rule in the client's VPC, targeting the instance's
 > `psc_service_attachment_link`. Until then `psc_enabled = true` means the instance is
-> offering a service attachment that nothing has attached to. minis3ns will not tell you: it
+> offering a service attachment that nothing has attached to. minigcd will not tell you: it
 > has no data plane, so an instance with no consumer endpoint looks exactly like one with a
 > working endpoint. This is the half of the migration away from `private_network` that is easy
 > to leave out, because everything applies cleanly without it.
 
 > **Endpoint shape.** The provider bundles two Cloud SQL clients that disagree about what
 > `sql_custom_endpoint` contains — one appends `sql/v1beta4/` itself, the other appends only
-> `projects/...` — so `minis3ns tf-provider` emits it without a version
+> `projects/...` — so `minigcd tf-provider` emits it without a version
 > (`http://localhost:4599/sqladmin/`) and the emulator normalises both shapes. You do not need
 > to care unless you write the override by hand, which is where the baffling 404 comes from.

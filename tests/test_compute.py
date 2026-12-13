@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from minis3ns.domain import machines
+from minigcd.domain import machines
 
 from .conftest import PROJECT
 

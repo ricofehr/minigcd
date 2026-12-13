@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Deploy one of the example three-tier applications against a local minis3ns.
+# Deploy one of the example three-tier applications against a local minigcd.
 #
 #   ./run.sh                 # small, the default
 #   ./run.sh large
@@ -22,7 +22,7 @@ readonly DEFAULT_FORM_FACTOR="small"
 readonly EMULATOR_HOST="localhost"
 readonly EMULATOR_PORT="4599"
 readonly EMULATOR_ENDPOINT="http://${EMULATOR_HOST}:${EMULATOR_PORT}"
-readonly HEALTH_URL="${EMULATOR_ENDPOINT}/_minis3ns/health"
+readonly HEALTH_URL="${EMULATOR_ENDPOINT}/_minigcd/health"
 readonly STARTUP_TIMEOUT_SECONDS=30
 
 # Populated by start_emulator when this script is the one that started it, so the trap only
@@ -56,7 +56,7 @@ The emulator keeps everything in memory. If this script started it, it also stop
 way out — so the deployment lives only for the run. To keep it, start the emulator yourself
 first and every invocation will reuse it:
 
-  minis3ns serve &
+  minigcd serve &
   ./run.sh large            # applies
   ./run.sh large --destroy  # tears the same deployment down
 EOF
@@ -82,28 +82,28 @@ emulator_is_up() {
   curl -sSf -o /dev/null "${HEALTH_URL}" 2>/dev/null
 }
 
-# Start minis3ns in the background unless one is already answering.
+# Start minigcd in the background unless one is already answering.
 start_emulator() {
   if emulator_is_up; then
-    log "using the minis3ns already listening on ${EMULATOR_ENDPOINT}"
+    log "using the minigcd already listening on ${EMULATOR_ENDPOINT}"
     return 0
   fi
 
-  command -v minis3ns >/dev/null 2>&1 ||
-    err "minis3ns is not on PATH — install it with 'pip install -e .' from the repository root"
+  command -v minigcd >/dev/null 2>&1 ||
+    err "minigcd is not on PATH — install it with 'pip install -e .' from the repository root"
 
-  log "starting minis3ns on ${EMULATOR_ENDPOINT}"
-  minis3ns serve --host "127.0.0.1" --port "${EMULATOR_PORT}" >/dev/null 2>&1 &
+  log "starting minigcd on ${EMULATOR_ENDPOINT}"
+  minigcd serve --host "127.0.0.1" --port "${EMULATOR_PORT}" >/dev/null 2>&1 &
   EMULATOR_PID="$!"
 
   local waited=0
   until emulator_is_up; do
     if ! kill -0 "${EMULATOR_PID}" 2>/dev/null; then
       EMULATOR_PID=""
-      err "minis3ns exited while starting up"
+      err "minigcd exited while starting up"
     fi
     if ((waited >= STARTUP_TIMEOUT_SECONDS)); then
-      err "minis3ns did not become ready within ${STARTUP_TIMEOUT_SECONDS}s"
+      err "minigcd did not become ready within ${STARTUP_TIMEOUT_SECONDS}s"
     fi
     sleep 1
     ((waited += 1))
@@ -133,7 +133,7 @@ project_exists() {
 
 # Drop Terraform state the emulator cannot possibly match.
 #
-# minis3ns keeps its resources in memory unless MINIS3NS_PERSIST is set, so a restart empties
+# minigcd keeps its resources in memory unless MINIGCD_PERSIST is set, so a restart empties
 # it. If the project is gone then everything this example created is gone with it, and state
 # left over from an earlier run describes resources that no longer exist — which Terraform
 # discovers during the refresh, before it can enable the APIs needed to read them.
@@ -156,7 +156,7 @@ discard_stale_state() {
 # Stop the emulator, but only if this script started it.
 stop_emulator() {
   [[ -n "${EMULATOR_PID}" ]] || return 0
-  log "stopping the minis3ns this run started"
+  log "stopping the minigcd this run started"
   kill "${EMULATOR_PID}" 2>/dev/null || true
   wait "${EMULATOR_PID}" 2>/dev/null || true
 }
@@ -218,7 +218,7 @@ main() {
   discard_stale_state "${project_id}" "${environment_dir}"
 
   log "generating provider.tf for ${project_id}"
-  minis3ns tf-provider \
+  minigcd tf-provider \
     --host "${EMULATOR_HOST}" \
     --port "${EMULATOR_PORT}" \
     --project "${project_id}" >"${environment_dir}/provider.tf"

@@ -19,7 +19,7 @@ queries run on-demand and are billed by bytes scanned.
 
 Source: <https://documentation.s3ns.fr/bigquery/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Capacity commitments and reservations are full CRUD. Assignments support create, list, delete
 and `move`, plus `searchAllAssignments`; there is no per-assignment get or patch.

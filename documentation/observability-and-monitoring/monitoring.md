@@ -19,7 +19,7 @@ attached to **monitored resources**. Alerting policies and dashboards are built 
 
 Source: <https://documentation.s3ns.fr/monitoring/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: `timeSeries.create` and `timeSeries.list`, metric descriptor CRUD, and the
 monitored-resource descriptor list.

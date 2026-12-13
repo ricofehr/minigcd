@@ -21,7 +21,7 @@ heavily in tests.
 
 Source: <https://documentation.s3ns.fr/storage/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Buckets and objects with real payload storage — this is one of the services where the data
 plane is genuine, not stubbed. Implemented: bucket CRUD and IAM, object upload via simple
@@ -29,7 +29,7 @@ media, multipart and **chunked resumable** upload, download, copy, delete, and l
 `prefix` and `delimiter` so "directory" listings behave.
 
 Objects are held in an object store that is in-memory by default and on the filesystem when
-`MINIS3NS_PERSIST` is set; `POST /_minis3ns/reset` clears both the metadata and the payloads,
+`MINIGCD_PERSIST` is set; `POST /_minigcd/reset` clears both the metadata and the payloads,
 so a test that resets really does start clean.
 
 The `mediaLink` returned on an object points back at the emulator rather than at

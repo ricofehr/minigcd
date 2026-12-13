@@ -66,7 +66,7 @@ Sources: <https://documentation.s3ns.fr/compute/docs/tpc-differences>,
 <https://documentation.s3ns.fr/armor/docs/tpc-differences>,
 <https://documentation.s3ns.fr/firewall/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: instances (with `start`/`stop`/`reset`, `setMachineType`, `setMetadata`,
 `setLabels`, `attachDisk`/`detachDisk`, `aggregatedList`), disks with resize and snapshots,

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import sys
 
 import pytest
 
-from minis3ns.domain import catalog
-from minis3ns.interfaces import cli, generators, s3nslocal
+from minigcd.domain import catalog
+from minigcd.interfaces import cli, generators, s3nslocal
 
 
 class TestGenerators:
@@ -79,14 +80,28 @@ class TestGenerators:
     def test_hosts_block_is_delimited_and_deduplicated(self):
         block = generators.hosts_block()
         lines = block.strip().splitlines()
-        assert lines[0] == "# minis3ns begin"
-        assert lines[-1] == "# minis3ns end"
+        assert lines[0] == "# minigcd begin"
+        assert lines[-1] == "# minigcd end"
         assert len(lines) == len(set(lines))
         assert "127.0.0.1\tstorage.s3nsapis.fr" in lines
         assert "127.0.0.1\toauth2.s3nsapis.fr" in lines
 
 
+class TestDistribution:
+    def test_installs_as_minigcd_without_the_former_command(self):
+        distribution = importlib.metadata.distribution("minigcd")
+        scripts = {e.name for e in distribution.entry_points if e.group == "console_scripts"}
+        assert scripts == {"minigcd", "s3nslocal"}
+        assert "github.com/ricofehr/minigcd" in distribution.metadata["Project-URL"]
+
+
 class TestCli:
+    def test_help_names_the_minigcd_program(self, capsys):
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main(["--help"])
+        assert exit_info.value.code == 0
+        assert capsys.readouterr().out.startswith("usage: minigcd")
+
     def test_catalog_marks_emulated_services(self, capsys):
         assert cli.main(["catalog"]) == 0
         output = capsys.readouterr().out
@@ -154,13 +169,13 @@ class TestCli:
     def test_ca_generates_certificates(self, capsys, tmp_path):
         assert cli.main(["ca", "--state-dir", str(tmp_path)]) == 0
         output = capsys.readouterr().out
-        assert (tmp_path / "tls" / "minis3ns-ca.crt").exists()
-        assert (tmp_path / "tls" / "minis3ns-server.crt").exists()
+        assert (tmp_path / "tls" / "minigcd-ca.crt").exists()
+        assert (tmp_path / "tls" / "minigcd-server.crt").exists()
         assert "Trust it:" in output
 
     def test_doctor_reports_a_stopped_emulator(self, capsys):
         assert cli.main(["doctor", "--port", "1"]) == 1
-        assert "minis3ns serve" in capsys.readouterr().out
+        assert "minigcd serve" in capsys.readouterr().out
 
     def test_a_subcommand_is_required(self):
         with pytest.raises(SystemExit):

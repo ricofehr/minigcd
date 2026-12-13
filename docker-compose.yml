@@ -1,19 +1,19 @@
 services:
-  minis3ns:
+  minigcd:
     build: .
-    image: minis3ns:local
+    image: minigcd:local
     ports:
       - "4599:4599"
       - "4600:4600"
     environment:
-      MINIS3NS_HOST: 0.0.0.0
-      MINIS3NS_PORT: "4599"
-      MINIS3NS_GRPC_PORT: "4600"
-      MINIS3NS_PARITY: strict
-      MINIS3NS_PERSIST: "1"
-      MINIS3NS_STATE_DIR: /var/lib/minis3ns
+      MINIGCD_HOST: 0.0.0.0
+      MINIGCD_PORT: "4599"
+      MINIGCD_GRPC_PORT: "4600"
+      MINIGCD_PARITY: strict
+      MINIGCD_PERSIST: "1"
+      MINIGCD_STATE_DIR: /var/lib/minigcd
     volumes:
-      - minis3ns-state:/var/lib/minis3ns
+      - minigcd-state:/var/lib/minigcd
 
 volumes:
-  minis3ns-state:
+  minigcd-state:

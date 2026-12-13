@@ -23,7 +23,7 @@ without any cluster to manage.
 
 Source: <https://documentation.s3ns.fr/bigquery/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Datasets, tables, `insertAll` and jobs — and **queries actually run**, on DuckDB. That is the
 distinguishing feature of this service in the emulator: `SELECT` returns real rows computed

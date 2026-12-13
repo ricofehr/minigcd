@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from minis3ns.domain import catalog
+from minigcd.domain import catalog
 
 BASE = "/discovery/v1"
 

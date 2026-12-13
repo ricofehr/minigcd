@@ -21,7 +21,7 @@ authenticates from a key file.
 
 Source: <https://documentation.s3ns.fr/iam/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Two methods are implemented, both on the `projects/-/serviceAccounts/{email}` form the client
 libraries use:
@@ -44,7 +44,7 @@ There is no Terraform resource for this API — it mints credentials at request 
 managing anything, so there is nothing to declare. The provider consumes it through the
 `google_service_account_access_token` *data source*, and `gcloud` through `--impersonate-service-account`.
 
-### Validate against minis3ns
+### Validate against minigcd
 
 The service account has to exist first — see [IAM](iam.md):
 

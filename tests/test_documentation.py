@@ -12,12 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from minis3ns.domain import catalog
+from minigcd.domain import catalog
 
 DOCS = Path(__file__).resolve().parent.parent / "documentation"
-PARITY_SOURCE = Path(__file__).resolve().parent.parent / "minis3ns" / "application" / "parity.py"
+PARITY_SOURCE = Path(__file__).resolve().parent.parent / "minigcd" / "application" / "parity.py"
 
-REQUIRED_SECTIONS = ("## What it is", "## On Cloud de Confiance", "## In minis3ns", "## Terraform")
+REQUIRED_SECTIONS = ("## What it is", "## On Cloud de Confiance", "## In minigcd", "## Terraform")
 
 BACKTICKED = re.compile(r"`([a-z][a-z0-9-]*)`")
 """Any lower-case identifier in backticks. Intersected with the real rule ids, so exact."""

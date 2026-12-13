@@ -17,11 +17,11 @@ import pytest
 
 pytest.importorskip("google.cloud.storage", reason="needs the 'conformance' extra")
 
-from minis3ns.config import Settings  # noqa: E402
-from minis3ns.context import build_context  # noqa: E402
-from minis3ns.domain.universe import S3NS  # noqa: E402
-from minis3ns.infrastructure.grpc.pubsub_server import serve as serve_grpc  # noqa: E402
-from minis3ns.infrastructure.http.gateway import create_app  # noqa: E402
+from minigcd.config import Settings  # noqa: E402
+from minigcd.context import build_context  # noqa: E402
+from minigcd.domain.universe import S3NS  # noqa: E402
+from minigcd.infrastructure.grpc.pubsub_server import serve as serve_grpc  # noqa: E402
+from minigcd.infrastructure.http.gateway import create_app  # noqa: E402
 
 PROJECT = "s3ns:demo-project"
 STARTUP_TIMEOUT_SECONDS = 15.0
@@ -49,7 +49,7 @@ def emulator() -> Iterator[dict[str, object]]:
     while not server.started and time.monotonic() < deadline:
         time.sleep(0.05)
     if not server.started:
-        raise RuntimeError("minis3ns did not start within the timeout")
+        raise RuntimeError("minigcd did not start within the timeout")
 
     grpc_server = serve_grpc(context, f"127.0.0.1:{grpc_port}")
 

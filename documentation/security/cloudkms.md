@@ -27,7 +27,7 @@ encrypting, decrypting or signing. It is also what backs customer-managed encryp
 
 Source: <https://documentation.s3ns.fr/kms/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: key rings, crypto keys, key versions, IAM, `updatePrimaryVersion`, `destroy` and
 `restore` with the real scheduled-destruction states, and the cryptographic operations
@@ -48,10 +48,10 @@ back as "ciphertext" would pass a shape test and still let a broken key-rotation
 > key version's resource name — so anyone who knows the name can decrypt — and asymmetric
 > private keys sit in the state store in plaintext. That is deliberate, so a persisted emulator
 > can still decrypt what it encrypted before a restart. **Never encrypt anything real with it**,
-> and never move a ciphertext it produced somewhere that matters. minis3ns is a development
+> and never move a ciphertext it produced somewhere that matters. minigcd is a development
 > tool, not a key management service.
 
-Key material is destroyed by `POST /_minis3ns/reset` along with everything else.
+Key material is destroyed by `POST /_minigcd/reset` along with everything else.
 
 ## Terraform
 

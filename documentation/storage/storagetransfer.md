@@ -20,7 +20,7 @@ S3-compatible store, for sources the service cannot reach on its own.
 
 Source: <https://documentation.s3ns.fr/storage-transfer/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Implemented: transfer jobs (create, get with `?projectId=`, list with a `projectId` filter, patch with
 `updateTransferJobFieldMask`, delete), and agent pools under `projects/<p>/agentPools`
@@ -36,7 +36,7 @@ stay in state `CREATED` with no agents.
 
 ## Terraform
 
-### Validate against minis3ns
+### Validate against minigcd
 
 ```hcl
 resource "google_storage_transfer_agent_pool" "onprem" {

@@ -2,7 +2,7 @@
 
 ## Context
 
-minis3ns already has OpenSpec (1.x layout: skill copies under `.claude/skills/` and
+minigcd already has OpenSpec (1.x layout: skill copies under `.claude/skills/` and
 `.opencode/skills/`, `/opsx` command files), a `ci.yml` with `lint`, `test`, `conformance`,
 `iac` and `image` jobs, and the `openspec-archive.yml` workflow installing a pinned OpenSpec CLI
 from `.github/openspec-cli/`. It has no `CLAUDE.md`, no agents and no Dependabot. The baseline
@@ -48,7 +48,7 @@ comes from the shared new-repository template, adapted to what is here.
   they are; Dependabot's `github-actions` entry keeps them current.
 - **Personal-data rule.** `CLAUDE.md` and the three `security-reviewer` copies carry a narrow
   exemption: `10.0.0.0/8` and `172.16.0.0/12` addresses used as emulated GCP resource values in
-  `minis3ns/application/services/`, `tests/`, `examples/`, `documentation/` and `README.md`.
+  `minigcd/application/services/`, `tests/`, `examples/`, `documentation/` and `README.md`.
   `192.168.0.0/16` stays flagged everywhere, and an address of a real machine or network is
   always a finding.
 - **opencode agents** use the opencode 2.x frontmatter: `steps` from `maxTurns`, and for the

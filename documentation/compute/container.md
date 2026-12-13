@@ -25,7 +25,7 @@ which removes most of the API surface people are used to.
 
 Source: <https://documentation.s3ns.fr/kubernetes-engine/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Cluster lifecycle — create, get, list, update, `setResourceLabels`, delete — plus operations
 and `serverConfig`, which advertises only the Stable and Regular channels.
@@ -50,14 +50,14 @@ rejects them; do not rely on the emulator to catch that one.
 
 **Control plane only — there is no Kubernetes API behind a cluster.** It gets an endpoint, a
 CA certificate and a `RUNNING` status, but `kubectl` will not talk to it. If you need a real
-cluster locally, run kind or k3d alongside; what minis3ns gives you is that your Terraform,
+cluster locally, run kind or k3d alongside; what minigcd gives you is that your Terraform,
 your IAM wiring and your cluster configuration are valid for S3NS.
 
 ## Terraform
 
 > **Endpoint shape.** `container_custom_endpoint` is the one generated *without* a version segment —
 > `http://localhost:4599/container/` — because the provider appends `v1/` itself.
-> Including it produces a doubled path and a 404. `minis3ns tf-provider` gets this right;
+> Including it produces a doubled path and a 404. `minigcd tf-provider` gets this right;
 > hand-written overrides usually do not.
 
 ```hcl

@@ -33,7 +33,7 @@ a perimeter has to be written:
 
 Source: <https://documentation.s3ns.fr/vpc-service-controls/docs/tpc-differences>
 
-## In minis3ns
+## In minigcd
 
 Access policies, access levels and service perimeters are full CRUD. Mutations return a
 long-running operation that is already `done`, matching the real API's shape.

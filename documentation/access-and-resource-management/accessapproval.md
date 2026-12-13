@@ -26,7 +26,7 @@ configure it, and expect an auditor to ask about it.
 
 Source: <https://documentation.s3ns.fr/docs/overview/tpc-key-differences>
 
-## In minis3ns
+## In minigcd
 
 Settings are get, update and delete on `projects/*`, `folders/*` and `organizations/*`.
 Approval requests support list — with a `PENDING` / `APPROVED` / `DISMISSED` filter — get, and

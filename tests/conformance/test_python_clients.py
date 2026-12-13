@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from minis3ns.domain.universe import S3NS
+from minigcd.domain.universe import S3NS
 
 from .conftest import PROJECT
 
