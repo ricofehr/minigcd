@@ -22,8 +22,11 @@ comes from the shared new-repository template, adapted to what is here.
 - **Agents.** Rendered with the template renderer in the three formats. `terraform-ic` gains an
   "In this repository" section: OpenTofu, emulator-only configurations, provider pin is a spec
   matter. The hard no-apply rule is unchanged.
-- **Settings.** Template permissions plus the languages' rules, `tofu fmt` / `tofu validate` /
-  `tflint` allowed, `tofu apply` / `tofu destroy` on ask (the fixture is applied against the
+- **Settings.** Template permissions plus the formatter and checker rules that cannot run
+  repository code (`black`, `isort`, `shellcheck`, `shfmt`, `tofu fmt`). Anything that can —
+  `pytest` (conftest), `flake8` (local plugins), `tflint` (plugins), `tofu validate` (provider
+  binaries), `.claude/scripts/base-ref` (an editable script) — is not pre-approved;
+  `tofu apply` / `tofu destroy` on ask (the fixture is applied against the
   local emulator, so a deny would block legitimate work).
 - **Ignore rules.** Template base and Terraform lines appended; `*.tfvars` is **not** ignored,
   because `examples/*/environments/dev/terraform.tfvars` are committed on purpose.
@@ -43,9 +46,16 @@ comes from the shared new-repository template, adapted to what is here.
   `terraform-linters/setup-tflint`), with `persist-credentials: false` on that job's checkout,
   and `shellcheck` also covers the extensionless `.claude/scripts/base-ref`. The existing tag-pinned actions of `ci.yml` are left as
   they are; Dependabot's `github-actions` entry keeps them current.
-- **Personal-data rule.** `CLAUDE.md` and `security-reviewer` treat RFC 1918 ranges used as
-  emulated GCP resource values (subnet and cluster CIDRs) as product data, so the rule does not
-  block ordinary emulator work; real machines' and networks' addresses stay forbidden.
+- **Personal-data rule.** `CLAUDE.md` and the three `security-reviewer` copies carry a narrow
+  exemption: `10.0.0.0/8` and `172.16.0.0/12` addresses used as emulated GCP resource values in
+  `minis3ns/application/services/`, `tests/`, `examples/`, `documentation/` and `README.md`.
+  `192.168.0.0/16` stays flagged everywhere, and an address of a real machine or network is
+  always a finding.
+- **opencode agents** use the opencode 2.x frontmatter: `steps` from `maxTurns`, and for the
+  read-only reviewers a `permissions` list denying `edit` on every resource.
+- **Stop hook** prints a JSON `systemMessage` on stdout (stderr of a passing hook is not shown),
+  lists untracked files individually (`-uall`), takes the new path of a rename, and watches
+  `.py`, `.sh`, `.bash`, `.tf`, `.tfvars` and `.claude/scripts/base-ref`.
 - **`examples/run.sh`** gets a `# shellcheck source=` directive so `shellcheck` follows the
   sourced library instead of reporting SC1091.
 

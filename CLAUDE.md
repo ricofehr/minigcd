@@ -112,9 +112,12 @@ branch names, and PR or issue text.
   placeholder-looking ones.
 - **Write it generically**: `192.0.2.10` (RFC 5737), `example.com`, `~/…`, `<host>`. A value
   the code really needs goes in a variable, an ignored local file, or a CI secret.
-- **Emulated network ranges are product data, not personal data.** RFC 1918 ranges used as GCP
-  resource values — subnetwork and cluster CIDRs, emulated internal addresses — in code, tests,
-  examples and docs are expected here. The rule covers addresses of real machines and networks.
+- **Narrow exemption — emulated GCP network values.** Addresses inside `10.0.0.0/8` and
+  `172.16.0.0/12` are allowed only as emulated GCP resource values (subnetwork, secondary,
+  cluster, service and connector CIDRs, emulated internal VM or instance addresses) in
+  `minis3ns/application/services/`, `tests/`, `examples/`, `documentation/` and `README.md`.
+  `192.168.0.0/16` is never exempt, and any address that identifies a real machine or network is
+  always a finding, wherever it appears.
 - **Scan before committing**: grep the diff and the PR text for home paths, RFC 1918 addresses
   (10/8, 172.16/12, 192.168/16) and key prefixes. The security reviewer reports a hit as
   **HIGH** on a public repository and **MEDIUM** on a private one; both block the push.

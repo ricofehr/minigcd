@@ -6,7 +6,6 @@
       "Bash(git rev-parse:*)",
       "Bash(git merge-base:*)",
       "Bash(git ls-files:*)",
-      "Bash(.claude/scripts/base-ref:*)",
       "Bash(openspec list:*)",
       "Bash(openspec status:*)",
       "Bash(openspec show:*)",
@@ -17,13 +16,9 @@
       "Bash(gh repo view:*)",
       "Bash(black:*)",
       "Bash(isort:*)",
-      "Bash(flake8:*)",
-      "Bash(pytest:*)",
       "Bash(shellcheck:*)",
       "Bash(shfmt:*)",
-      "Bash(tofu fmt:*)",
-      "Bash(tofu validate:*)",
-      "Bash(tflint:*)"
+      "Bash(tofu fmt:*)"
     ],
     "ask": [
       "Bash(gh pr create:*)",

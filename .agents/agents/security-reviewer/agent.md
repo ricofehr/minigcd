@@ -60,10 +60,13 @@ the visibility. Any of the following in the diff, the OpenSpec change folder
 - secrets, tokens and keys, even placeholder-looking ones.
 
 Documentation addresses (RFC 5737 `192.0.2.0/24`, `198.51.100.0/24`,
-`203.0.113.0/24`) and `example.com` are fine. In this repository RFC 1918 ranges
-used as emulated GCP resource values (subnetwork and cluster CIDRs, emulated
-internal addresses in code, tests, examples and docs) are product data, not a
-finding; flag them only when they describe a real machine or network. Severity is **HIGH** on a public
+`203.0.113.0/24`) and `example.com` are fine. Narrow exemption in this repository:
+addresses inside `10.0.0.0/8` and `172.16.0.0/12` used as emulated GCP resource
+values (subnetwork, secondary, cluster, service and connector CIDRs, emulated
+internal VM or instance addresses) in `minis3ns/application/services/`,
+`tests/`, `examples/`, `documentation/` and `README.md` are not a finding.
+`192.168.0.0/16` is never exempt, and an address that identifies a real machine
+or network is always a finding, wherever it appears. Severity is **HIGH** on a public
 repository (`gh repo view --json visibility -q .visibility`; treat an unknown
 remote as public) and **MEDIUM** on a private one. Report only what the diff
 adds; lines already on the base branch are INFO. Name the file and line, never

@@ -26,3 +26,9 @@
 - [x] 4.4 Run `actionlint`, `shellcheck`, `tofu fmt -check -recursive`, `tflint --recursive` and the Python linters locally
 - [x] 4.5 Pin the `Dockerfile` base image by digest, limit the docker entry to digest updates, add a cooldown to every entry
 - [x] 4.6 Exempt emulated GCP network ranges from the personal-data rule in `CLAUDE.md` and `security-reviewer`
+
+## 5. Harness follow-ups
+
+- [x] 5.1 Write the opencode agents in the 2.x format (`steps`, `permissions` edit deny for the reviewers)
+- [x] 5.2 Make the Stop hook print a JSON `systemMessage`, list untracked files with `-uall` and follow renames
+- [x] 5.3 Drop allow rules that can run repository code; narrow the private-range exemption to exact ranges and places
