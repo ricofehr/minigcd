@@ -1,0 +1,53 @@
+# Weekly updates for every ecosystem with a manifest in this repository.
+# Minor and patch updates are grouped per ecosystem; majors stay separate PRs.
+# Not watched on purpose: Terraform (tests/tofu/ and examples/ pin hashicorp/google ~> 8.0 as
+# part of the supported-toolchain spec and commit no lock file) and docker-compose
+# (docker-compose.yml only builds the local Dockerfile, which the docker entry covers).
+# The docker entry only refreshes the base image digest: the supported-toolchain spec fixes the
+# runtime at python:3.14-slim, so moving to another Python is a spec change, not a bump.
+# A seven-day cooldown keeps a just-published release out of the proposed updates.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      pip-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "npm"
+    directory: "/.github/openspec-cli"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      npm-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      docker-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

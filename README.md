@@ -399,6 +399,8 @@ keys, IAM database authentication with no stored password — and both end with
 pip install -e ".[dev,grpc,conformance]"
 pytest                      # unit, parity and conformance
 black . && isort . && flake8 .
+git ls-files -z '*.sh' '*.bash' .claude/scripts/base-ref | xargs -0 -r shellcheck
+tofu fmt -check -recursive && tflint --recursive
 ```
 
 Two suites do the real work.
@@ -468,6 +470,26 @@ Two more, which shape a configuration rather than blocking one:
   [`examples/`](examples/README.md) pin `~> 8.0`.
 - **No autoscaler.** `google_compute_autoscaler` has no collection to talk to — a managed
   instance group runs at a fixed size.
+
+### Agent tooling
+
+The repository is set up for agent-driven, spec-driven development with
+[OpenSpec](https://github.com/Fission-AI/OpenSpec). It works the same in Claude Code, opencode and
+Antigravity (`agy`), with no configuration needed in your home directory:
+
+| Path | Contents |
+|---|---|
+| `CLAUDE.md`, `AGENTS.md` | Rules for every coding agent (workflow, dev rules, style, no personal data). |
+| `.agents/` | Skills shared by every harness (`new-task`, `post-impl-check`, `push-pr`, `openspec-*`), and the agents and rules for `agy`. |
+| `.claude/` | Claude Code agents, settings, helper scripts, and links to the shared skills. |
+| `.opencode/` | The agents for opencode. |
+| `openspec/` | Specs and in-flight changes. |
+| `.github/workflows/` | `ci` (its `lint` job lints Python, shell and Terraform) and `openspec-archive` (archives merged changes). |
+| `.github/dependabot.yml` | Weekly updates for GitHub Actions, pip, the pinned OpenSpec CLI (npm) and the Docker base image. |
+
+Start a task with `/new-task <what you want>` (Claude Code) or by asking the agent to run the
+`new-task` skill. Prerequisites: `git`, `gh` (authenticated), and the `openspec` CLI 2.x (the committed skills
+use its project scope).
 
 ## Security
 

@@ -29,6 +29,7 @@ readonly STARTUP_TIMEOUT_SECONDS=30
 # stops an emulator we own and leaves a developer's own session alone.
 EMULATOR_PID=""
 
+# shellcheck source=examples/lib/bootstrap.sh
 source "${SCRIPT_DIR}/lib/bootstrap.sh"
 
 err() {
