@@ -510,7 +510,7 @@ Antigravity (`agy`), with no configuration needed in your home directory:
 | `.opencode/` | The agents for opencode. |
 | `openspec/` | Specs and in-flight changes. |
 | `.github/workflows/` | `ci` (its `lint` job lints Python, shell and Terraform and tests the release script), `openspec-archive` (archives merged changes), `release` and `release-notes` (see Releases). |
-| `.github/dependabot.yml` | Weekly updates for GitHub Actions, pip, the pinned OpenSpec CLI (npm) and the Docker base image. |
+| `.github/dependabot.yml` | Weekly updates for GitHub Actions, pip and the Docker base image. |
 
 Start a task with `/new-task <what you want>` (Claude Code) or by asking the agent to run the
 `new-task` skill. Prerequisites: `git`, `gh` (authenticated), and the `openspec` CLI 2.x (the committed skills
