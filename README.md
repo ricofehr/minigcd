@@ -509,12 +509,22 @@ Antigravity (`agy`), with no configuration needed in your home directory:
 | `.claude/` | Claude Code agents, settings, helper scripts, and links to the shared skills. |
 | `.opencode/` | The agents for opencode. |
 | `openspec/` | Specs and in-flight changes. |
-| `.github/workflows/` | `ci` (its `lint` job lints Python, shell and Terraform) and `openspec-archive` (archives merged changes). |
-| `.github/dependabot.yml` | Weekly updates for GitHub Actions, pip, the pinned OpenSpec CLI (npm) and the Docker base image. |
+| `.github/workflows/` | `ci` (its `lint` job lints Python, shell and Terraform and tests the release script), `openspec-archive` (archives merged changes), `release` and `release-notes` (see Releases). |
+| `.github/dependabot.yml` | Weekly updates for GitHub Actions, pip and the Docker base image. |
 
 Start a task with `/new-task <what you want>` (Claude Code) or by asking the agent to run the
 `new-task` skill. Prerequisites: `git`, `gh` (authenticated), and the `openspec` CLI 2.x (the committed skills
 use its project scope).
+
+## Releases
+
+Every merged `feat` (minor), `fix` (patch) or `<type>!` PR is tagged `vX.Y.Z` and released by
+`.github/workflows/release.yml`, with the bullets the PR adds to `CHANGELOG/unreleased.md` as
+its notes (the `release-notes` check fails such a PR without one). A follow-up `chore(release)`
+PR then moves those notes into `CHANGELOG/CHANGELOG-X.Y.md`. The PR title's conventional type
+picks the bump; any other type (`chore`, `ci`, `docs`, `test`, …) releases nothing. The history
+was backfilled from `v0.1.0`. The project is pre-1.0: the major stays 0, so avoid `!` titles
+until it is declared stable.
 
 ## Security
 
