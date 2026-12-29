@@ -51,9 +51,8 @@ ecosystem with a manifest in the repository that is not pinned on purpose, group
 patch updates per ecosystem. Exclusions SHALL be stated in the file.
 
 #### Scenario: Manifest coverage
-- **WHEN** the repository holds `pyproject.toml`, `.github/openspec-cli/package.json` and a
-  `Dockerfile`
-- **THEN** Dependabot has `pip`, `npm` and `docker` entries for their directories, plus
+- **WHEN** the repository holds `pyproject.toml` and a `Dockerfile`
+- **THEN** Dependabot has `pip` and `docker` entries for their directories, plus
   `github-actions`, each with a `<ecosystem>-minor-patch` group
 
 #### Scenario: Deliberate pins excluded
